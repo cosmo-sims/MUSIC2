@@ -189,9 +189,11 @@ void modify_grid_for_TF(const refinement_hierarchy &rh_full, refinement_hierarch
 
 void print_hierarchy_stats(config_file &cf, const refinement_hierarchy &rh)
 {
-	double omegam = cf.get_value<double>("cosmology", "Omega_m");
-	double omegab = cf.get_value<double>("cosmology", "Omega_b");
-	bool bbaryons = cf.get_value<bool>("setup", "baryons");
+	// the masses need the cosmology, which white-noise-only runs do not have
+	const bool bmasses = cf.contains_key("cosmology", "Omega_m");
+	double omegam = bmasses ? cf.get_value<double>("cosmology", "Omega_m") : 0.0;
+	double omegab = bmasses ? cf.get_value<double>("cosmology", "Omega_b") : 0.0;
+	bool bbaryons = cf.get_value_safe<bool>("setup", "baryons", false);
 	double boxlength = cf.get_value<double>("setup", "boxlength");
 
 	unsigned levelmin = rh.levelmin();
@@ -235,10 +237,13 @@ void print_hierarchy_stats(config_file &cf, const refinement_hierarchy &rh)
 			else
 				music::ilog << "                   extent =  " << dx * rfac * 1.e6 * rh.size(ilevel, 0) << " x " << dx * rfac * 1.e6 * rh.size(ilevel, 1) << " x " << dx * rfac * 1.e6 * rh.size(ilevel, 2) << " h-3 pc**3\n";
 
-			music::ilog << "                 mtotgrid =  " << mtotgrid << " h-1 M_o\n";
-			music::ilog << "            particle mass =  " << cmass * rfac3 << " h-1 M_o\n";
-			if (bbaryons)
-				music::ilog << "         baryon mass/cell =  " << bmass * rfac3 << " h-1 M_o\n";
+			if (bmasses)
+			{
+				music::ilog << "                 mtotgrid =  " << mtotgrid << " h-1 M_o\n";
+				music::ilog << "            particle mass =  " << cmass * rfac3 << " h-1 M_o\n";
+				if (bbaryons)
+					music::ilog << "         baryon mass/cell =  " << bmass * rfac3 << " h-1 M_o\n";
+			}
 			if (dx * rfac > 0.1)
 				music::ilog << "                       dx =  " << dx * rfac << " h-1 Mpc\n";
 			else if (dx * rfac > 1e-4)

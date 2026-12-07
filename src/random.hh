@@ -127,7 +127,10 @@ public:
 		levelmax_ = pcf_->get_value<int>("setup", "levelmax");
 		generator_ = select_RNG_plugin(cf);
 
-		cache_mode_ = pcf_->get_value_safe<std::string>("random", "cache_noise", "disk");
+		// the MUSIC generator keeps its own copy of the noise (wnoise_*.bin or in memory), so only
+		// other generators (PANPHASIA) regenerate the noise for every field and are cached by default
+		const bool bown_cache = pcf_->get_value_safe<std::string>("random", "generator", "MUSIC") == "MUSIC";
+		cache_mode_ = pcf_->get_value_safe<std::string>("random", "cache_noise", bown_cache ? "no" : "disk");
 		cache_dir_ = pcf_->get_value_safe<std::string>("random", "cache_dir", ".");
 		if (pcf_->get_value_safe<bool>("setup", "WhiteNoiseOnly", false))
 			cache_mode_ = "no"; // every level is generated only once anyway

@@ -321,10 +321,11 @@ public:
     }
   }
 
-  inline double get_kmin(void) const { return pow(10.0, m_tab_k[1]); }
+  // full tabulated range (used for the sigma_8 integral and the power spectrum outputs)
+  inline double get_kmin(void) const { return pow(10.0, m_tab_k[0]); }
 
   inline double get_kmax(void) const {
-    return pow(10.0, m_tab_k[m_tab_k.size() - 2]);
+    return pow(10.0, m_tab_k[m_tab_k.size() - 1]);
   }
 };
 

@@ -438,6 +438,11 @@ public:
         kmax = transfer_function_->get_kmax();
         kmin = transfer_function_->get_kmin();
 
+        // the window function of 8 Mpc/h needs the spectrum to about k = 10 h/Mpc for an accurate integral
+        if (kmax < 10.0)
+            music::wlog << "Transfer function only extends to k_max = " << kmax << " h/Mpc; the sigma_8 integral is truncated"
+                        << " there and the normalisation may be inaccurate." << std::endl;
+
         if (!transfer_function_->tf_has_total0())
             sigma0 = 4.0 * M_PI * integrate(&dSigma8, static_cast<double>(kmin), static_cast<double>(kmax), this);
         else{

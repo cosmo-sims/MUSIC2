@@ -95,7 +95,11 @@ private:
         // set ICs, very deep in radiation domination
         const double a0 = 1e-10;
         const double D0 = a0;
-        const double Dprime0 = 2.0 * D0 * H_of_a(a0) / std::pow(phys_const::c_SI, 2);
+        // growing-mode slope dlog D/dlog a at a0: Meszaros solution D ~ 1 + 3a/(2a_eq) with a_eq = Omega_r/Omega_m
+        // (dlog D/dlog a = 1 for Omega_r = 0); dD/dtau = D * (dlog D/dlog a) * a H since da/dtau = a^2 H
+        const double Omega_r( cosmo_param_["Omega_r"] ), Omega_m0( cosmo_param_["Omega_m"] );
+        const double dlogDdloga0 = 1.5 * a0 * Omega_m0 / (Omega_r + 1.5 * a0 * Omega_m0);
+        const double Dprime0 = D0 * dlogDdloga0 * a0 * H_of_a(a0);
         const double t0 = 1.0 / (a0 * H_of_a(a0));
 
         v_t y0({a0, D0, Dprime0});

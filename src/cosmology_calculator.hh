@@ -188,8 +188,10 @@ public:
         }else{
             // WARNING: we do explicit back-scaling here, which is notably different from monofonIC
             cosmo_param_.set("pnorm", Dplus_start_*Dplus_start_/Dplus_target_/Dplus_target_);
-            auto sigma8 = this->compute_sigma8()*Dplus_start_/Dplus_target_;
-            music::ilog << "Measured sigma_8 for given PS normalisation is " <<  sigma8 << std::endl;
+            // compute_sigma8 integrates the z=0 spectrum (delta_matter0), so this is sigma_8 at z=0
+            auto sigma8 = this->compute_sigma8();
+            music::ilog << "Measured sigma_8 for given PS normalisation is " <<  sigma8 << " (at z=0; "
+                        << sigma8 * Dplus_start_ << " at zstart)" << std::endl;
         }
         cosmo_param_.set("sqrtpnorm", std::sqrt(cosmo_param_["pnorm"]));
 

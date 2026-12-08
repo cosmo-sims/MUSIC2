@@ -1117,6 +1117,7 @@ public:
 		dztop = m_pgrids[ilevel]->offset(2) + dz / 2;
 
 		MeshvarBnd<T> *mnew = new MeshvarBnd<T>(m_nbnd, nx, ny, nz, dxtop, dytop, dztop);
+		mnew->zero(); // only the interior is copied below, the boundary cells would stay uninitialised
 
 		//... copy data
 		[[maybe_unused]] double coarsesum = 0.0, finesum = 0.0;

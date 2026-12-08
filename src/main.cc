@@ -491,7 +491,13 @@ int main(int argc, const char *argv[])
 
 	double vfac2lpt = 1.0;
 
-	if (the_cosmo_calc->transfer_function_->tf_velocity_units() && do_baryons)
+	//... factor between velocity and displacement, independent of the units of the velocity transfer functions;
+	//... used to convert the counter-mode between displacements and velocities and for region point files
+	const double cosmo_vfact_disp = cosmo_vfact;
+
+	//... velocity transfer functions in velocity units (linger++) already contain vfact, whether or not baryons are used
+	const bool tf_velunits = the_cosmo_calc->transfer_function_->tf_velocity_units();
+	if (tf_velunits)
 	{
 		vfac2lpt = cosmo_vfact; // if the velocities are in velocity units, we need to divide by vfact for the 2lPT term
 		cosmo_vfact = 1.0;
@@ -504,7 +510,7 @@ int main(int argc, const char *argv[])
 		cf.insert_value("cosmology", "pnorm", tmpstr);
 		snprintf(tmpstr, 128, "%.12g", cosmo_dplus);
 		cf.insert_value("cosmology", "dplus", tmpstr);
-		snprintf(tmpstr, 128, "%.12g", cosmo_vfact);
+		snprintf(tmpstr, 128, "%.12g", cosmo_vfact_disp);
 		cf.insert_value("cosmology", "vfact", tmpstr);
 	}
 
@@ -803,7 +809,7 @@ int main(int argc, const char *argv[])
 					coarsen_density(rh_Poisson, data_forIO, false);
 
 					// add counter velocity-mode
-					if( do_counter_mode ) add_constant_value( data_forIO, -counter_mode_amp[icoord]*cosmo_vfact );
+					if( do_counter_mode ) add_constant_value( data_forIO, -counter_mode_amp[icoord]*cosmo_vfact_disp );
 
 					music::ulog.Print("Writing CDM velocities");
 					the_output_plugin->write_dm_velocity(icoord, data_forIO);
@@ -872,7 +878,7 @@ int main(int argc, const char *argv[])
 					coarsen_density(rh_Poisson, data_forIO, false);
 
 					// add counter velocity mode
-					if( do_counter_mode ) add_constant_value( data_forIO, -counter_mode_amp[icoord]*cosmo_vfact );
+					if( do_counter_mode ) add_constant_value( data_forIO, -counter_mode_amp[icoord]*cosmo_vfact_disp );
 
 					music::ulog.Print("Writing CDM velocities");
 					the_output_plugin->write_dm_velocity(icoord, data_forIO);
@@ -930,7 +936,7 @@ int main(int argc, const char *argv[])
 					coarsen_density(rh_Poisson, data_forIO, false);
 
 					// add counter velocity mode
-					if( do_counter_mode ) add_constant_value( data_forIO, -counter_mode_amp[icoord]*cosmo_vfact );
+					if( do_counter_mode ) add_constant_value( data_forIO, -counter_mode_amp[icoord]*cosmo_vfact_disp );
 
 					music::ulog.Print("Writing baryon velocities");
 					the_output_plugin->write_gas_velocity(icoord, data_forIO);
@@ -974,8 +980,19 @@ int main(int argc, const char *argv[])
 
 			if (dm_only)
 			{
-				the_output_plugin->write_dm_density(f);
-				the_output_plugin->write_dm_mass(f);
+				if (tf_velunits)
+				{
+					//... velocity transfer function in velocity units: convert the field to a density
+					grid_hierarchy fdens(f);
+					fdens *= 1.0 / vfac2lpt;
+					the_output_plugin->write_dm_density(fdens);
+					the_output_plugin->write_dm_mass(fdens);
+				}
+				else
+				{
+					the_output_plugin->write_dm_density(f);
+					the_output_plugin->write_dm_mass(f);
+				}
 			}
 
 			u1 = f;
@@ -1226,6 +1243,14 @@ int main(int argc, const char *argv[])
 					f -= f2LPT;
 					f2LPT.deallocate();
 				}
+
+				//... velocity transfer function in velocity units: convert the velocity potential to a displacement potential
+				if (tf_velunits)
+				{
+					u1 *= 1.0 / vfac2lpt;
+					if (bdefd)
+						f *= 1.0 / vfac2lpt;
+				}
 			}
 
 			data_forIO = u1;
@@ -1251,7 +1276,7 @@ int main(int argc, const char *argv[])
 				coarsen_density(rh_Poisson, data_forIO, false);
 
 				// add counter mode
-				if( do_counter_mode ) add_constant_value( data_forIO, -counter_mode_amp[icoord]/cosmo_vfact );
+				if( do_counter_mode ) add_constant_value( data_forIO, -counter_mode_amp[icoord]/cosmo_vfact_disp );
 
 				music::ulog.Print("Writing CDM displacements");
 				the_output_plugin->write_dm_position(icoord, data_forIO);
@@ -1368,7 +1393,7 @@ int main(int argc, const char *argv[])
 					coarsen_density(rh_Poisson, data_forIO, false);
 
 					// add counter mode
-					if( do_counter_mode ) add_constant_value( data_forIO, -counter_mode_amp[icoord]/cosmo_vfact );
+					if( do_counter_mode ) add_constant_value( data_forIO, -counter_mode_amp[icoord]/cosmo_vfact_disp );
 
 
 					music::ulog.Print("Writing baryon displacements");

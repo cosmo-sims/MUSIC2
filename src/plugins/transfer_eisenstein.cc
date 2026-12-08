@@ -196,13 +196,13 @@ public:
   //! Constructor for Eisenstein & Hu fitting for transfer function
   /*!
    \param aCosm structure of type Cosmology carrying the cosmological parameters
-   \param Tcmb mean temperature of the CMB fluctuations (defaults to
-   Tcmb = 2.726 if not specified)
+   The CMB temperature is taken from the cosmological parameters ([cosmology] Tcmb, default 2.7255 K)
    */
   transfer_eisenstein_plugin(config_file &cf, const cosmology::parameters& cp)
       : transfer_function_plugin(cf, cp)
   {
-    double Tcmb = pcf_->get_value_safe("cosmology", "Tcmb", 2.726);
+    // use the same CMB temperature as the rest of the code ([cosmology] Tcmb, default 2.7255 K)
+    double Tcmb = cp["Tcmb"];
 
     etf_.set_parameters(cp, Tcmb);
 
@@ -250,7 +250,8 @@ public:
   transfer_eisenstein_wdm_plugin(config_file &cf, const cosmology::parameters& cp)
       : transfer_function_plugin(cf,cp), m_h0(cp["H0"] * 0.01)
   {
-    double Tcmb = pcf_->get_value_safe("cosmology", "Tcmb", 2.726);
+    // use the same CMB temperature as the rest of the code ([cosmology] Tcmb, default 2.7255 K)
+    double Tcmb = cp["Tcmb"];
     etf_.set_parameters(cp, Tcmb);
 
     typemap_.insert(std::pair<std::string, int>("BODE", wdm_bode));
@@ -333,7 +334,8 @@ public:
   transfer_eisenstein_cdmbino_plugin(config_file &cf, const cosmology::parameters &cp)
       : transfer_function_plugin(cf, cp)
   {
-    double Tcmb = pcf_->get_value_safe("cosmology", "Tcmb", 2.726);
+    // use the same CMB temperature as the rest of the code ([cosmology] Tcmb, default 2.7255 K)
+    double Tcmb = cp["Tcmb"];
     etf_.set_parameters(cp, Tcmb);
 
     omegam_ = cp["Omega_m"];

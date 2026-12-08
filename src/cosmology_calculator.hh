@@ -182,6 +182,15 @@ public:
         // set up transfer functions and compute normalisation
         transfer_function_ = select_transfer_function_plugin(cf, cosmo_param_);
         transfer_function_->intialise();
+
+        // massive neutrinos (default m_nu1 = 0.06 eV) are only modelled by the CLASS plugin; all other
+        // transfer functions treat them as cold matter (they are part of Omega_m), as does the growth factor
+        if( cosmo_param_["Omega_nu_massive"] > 0.0 && cf.get_value<std::string>("cosmology", "transfer") != "CLASS" ){
+            music::ilog << "Note: massive neutrinos (sum m_nu = " << cosmo_param_["Omega_nu_massive"] * 93.14 * cosmo_param_["h"] * cosmo_param_["h"]
+                        << " eV, Omega_nu = " << cosmo_param_["Omega_nu_massive"] << ") are treated as cold matter by transfer = "
+                        << cf.get_value<std::string>("cosmology", "transfer") << ";" << std::endl
+                        << "      only transfer = CLASS includes them in the transfer functions. Set m_nu1 = 0 to silence this note." << std::endl;
+        }
         if( !transfer_function_->tf_isnormalised_ ){
             cosmo_param_.set("pnorm", this->compute_pnorm_from_sigma8()*Dplus_start_*Dplus_start_ );
             music::ilog << "Fixing PS normalisation from specified sigma8 = " <<  cosmo_param_["sigma_8"] << std::endl;

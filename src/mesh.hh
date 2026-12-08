@@ -1379,9 +1379,11 @@ public:
 			{
 				music::ilog.Print("volume can only be shifted by multiples of %d coarse cells.", shift_unit);
 			}
-			xshift_[0] = (int)((0.5 - xc[0]) * (double)ncoarse / shift_unit + 0.5) * shift_unit; // ARJ(int)((0.5 - xc[0]) * ncoarse);
-			xshift_[1] = (int)((0.5 - xc[1]) * (double)ncoarse / shift_unit + 0.5) * shift_unit; // ARJ(int)((0.5 - xc[1]) * ncoarse);
-			xshift_[2] = (int)((0.5 - xc[2]) * (double)ncoarse / shift_unit + 0.5) * shift_unit; // ARJ(int)((0.5 - xc[2]) * ncoarse);
+			// round to the nearest multiple of shift_unit (floor(x+0.5): a cast to int would truncate
+			// negative shifts toward zero, i.e. one shift unit too short for centres right of 0.5)
+			xshift_[0] = (int)std::floor((0.5 - xc[0]) * (double)ncoarse / shift_unit + 0.5) * shift_unit; // ARJ(int)((0.5 - xc[0]) * ncoarse);
+			xshift_[1] = (int)std::floor((0.5 - xc[1]) * (double)ncoarse / shift_unit + 0.5) * shift_unit; // ARJ(int)((0.5 - xc[1]) * ncoarse);
+			xshift_[2] = (int)std::floor((0.5 - xc[2]) * (double)ncoarse / shift_unit + 0.5) * shift_unit; // ARJ(int)((0.5 - xc[2]) * ncoarse);
 
 			// xshift_[0] = (int)((0.5 - xc[0]) * ncoarse);
 			// xshift_[1] = (int)((0.5 - xc[1]) * ncoarse);

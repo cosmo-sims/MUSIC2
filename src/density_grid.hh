@@ -150,6 +150,8 @@ public:
     ox_ = g.ox_;
     oy_ = g.oy_;
     oz_ = g.oz_;
+    nv_ = g.nv_;
+    ov_ = g.ov_;
     data_ = g.data_;
 
     return *this;
@@ -264,7 +266,7 @@ public:
   }
 
   PaddedDensitySubGrid(const PaddedDensitySubGrid<real_t> &o)
-      : DensityGrid<real_t>(o)
+      : DensityGrid<real_t>(o), pad_(o.pad_)
   {
   }
 

@@ -84,14 +84,6 @@ namespace music
 
 }
 
-//... declare static class members here
-// transfer_function *TransferFunction_real::ptf_ = NULL;
-transfer_function *TransferFunction_k::ptf_ = NULL;
-tf_type TransferFunction_k::type_;
-// tf_type TransferFunction_real::type_;
-// real_t TransferFunction_real::nspec_ = -1.0;
-real_t TransferFunction_k::nspec_ = -1.0;
-
 std::unique_ptr<cosmology::calculator>  the_cosmo_calc;
 
 //... prototypes for routines used in main driver routine

@@ -42,6 +42,7 @@ private:
   interpolated_function_1d<true, true, false> delta_c0_, delta_b0_, delta_n0_, delta_m0_, theta_c0_, theta_b0_, theta_n0_, theta_m0_;
 
   double zstart_, ztarget_, astart_, atarget_, kmax_, kmin_, kmax_m_, h_, tnorm_;
+  bool use_de_fluid_ = false; // dark energy fluid (w_0 != -1 or w_a != 0) instead of a cosmological constant
 
   ClassParams pars_;
   std::unique_ptr<ClassEngine> the_ClassEngine_;
@@ -81,6 +82,7 @@ private:
     if( cosmo_params_.get("w_0") != -1.0 || cosmo_params_.get("w_a") != 0.0 ){
       // dark energy fluid (CPL equation of state, CLASS defaults cs2_fld = 1 and PPF);
       // Omega_fld is left unspecified so that CLASS fills it by the closure relation
+      use_de_fluid_ = true;
       add_class_parameter("Omega_Lambda", 0.0);
       add_class_parameter("fluid_equation_of_state", "CLP");
       add_class_parameter("w0_fld", cosmo_params_.get("w_0"));
@@ -194,6 +196,19 @@ private:
     the_ClassEngine_->getTk(z, k, dc, db, dn, dm, tc, tb, tn, tm);
 
     const double h  = cosmo_params_.get("h");
+
+    // CLASS's delta_tot and theta_tot include every species except a cosmological constant: with a dark
+    // energy fluid they are normalised by rho_tot including rho_fld (and contain its perturbations), so they
+    // are not the matter transfer functions. Use the mass-weighted mean of cdm, baryons and massive neutrinos.
+    if( use_de_fluid_ ){
+      const double Oc = cosmo_params_.get("Omega_c"), Ob = cosmo_params_.get("Omega_b");
+      const double On = (cosmo_params_.get("N_nu_massive") > 0)? cosmo_params_.get("Omega_nu_massive") : 0.0;
+      for (size_t i = 0; i < k.size(); ++i)
+      {
+        dm[i] = (Oc * dc[i] + Ob * db[i] + ((On > 0.0)? On * dn[i] : 0.0)) / (Oc + Ob + On);
+        tm[i] = (Oc * tc[i] + Ob * tb[i] + ((On > 0.0)? On * tn[i] : 0.0)) / (Oc + Ob + On);
+      }
+    }
 
     for (size_t i = 0; i < k.size(); ++i)
     {

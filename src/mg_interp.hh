@@ -44,8 +44,9 @@ inline real_t interp2( real_t x1, real_t x2, real_t x3, real_t f1, real_t f2, re
 //! optimized 4th order polynomial interpolation across a left boundary for i-1 values
 inline real_t interp4left( real_t f0, real_t f1, real_t f2, real_t f3, real_t f4 )
 {
-	//return -4.0/231.0*f0+4.0/7.0*f1+5.0/7.0*f2-1.0/3.0*f3+5./77.0*f4; 
-	return 1.0/13.0*f0-21./55.*f1+7.0/9.0*f2+8./15.*f3-8./1287*f4;
+	// Lagrange weights for the nodes x = -3,-1,1/2,3/2,5/2 (fine cell units, f0,f1 = coarse cells
+	// 2 and 1 outside the patch, f2..f4 = first three fine cells) evaluated at x = -1/2
+	return -4.0/231.0*f0+4.0/7.0*f1+5.0/7.0*f2-1.0/3.0*f3+5./77.0*f4;
 }
 
 //! optimized 4th order polynomial interpolation across a right boundary for i+1 values
@@ -57,8 +58,8 @@ inline real_t interp4right( real_t f0, real_t f1, real_t f2, real_t f3, real_t f
 //! optimized 4th order polynomial interpolation across a left boundary for i-2 values
 inline real_t interp4lleft( real_t f0, real_t f1, real_t f2, real_t f3, real_t f4 )
 {
-	//return 16./231.*f0+48.0/35.0*f1-6.0/7.0*f2-8.0/15.0*f3-9./77.*f4;
-	return -15./91.*f0+8./11.*f1+-10./9.*f2+32./21.*f3+32./1287.*f4;
+	// same nodes as interp4left, evaluated at x = -3/2
+	return 16./231.*f0+48.0/35.0*f1-6.0/7.0*f2+8.0/15.0*f3-9./77.*f4;
 }
 
 //! optimized 4th order polynomial interpolation across a right boundary for i+2 values

@@ -15,9 +15,10 @@ class transfer_MUSIC_plugin : public transfer_function_plugin
 	
 private:
 	std::string m_filename_Pk, m_filename_Tk;
-	std::vector<double> m_tab_k, m_tab_Tk_tot, m_tab_Tk_cdm, m_tab_Tk_baryon, m_tab_Tvk_cdm, m_tab_Tvk_baryon;
-	gsl_interp_accel *acc_dtot, *acc_dcdm, *acc_dbaryon, *acc_theta_cdm, *acc_theta_baryon;
-	gsl_spline *spline_dtot, *spline_dcdm, *spline_dbaryon, *spline_theta_cdm, *spline_theta_baryon;
+	std::vector<double> m_tab_k, m_tab_Tk_tot, m_tab_Tk_cdm, m_tab_Tk_baryon, m_tab_Tvk_cdm, m_tab_Tvk_baryon, m_tab_Tvk_tot;
+	gsl_interp_accel *acc_dtot, *acc_dcdm, *acc_dbaryon, *acc_theta_cdm, *acc_theta_baryon, *acc_theta_tot;
+	gsl_spline *spline_dtot, *spline_dcdm, *spline_dbaryon, *spline_theta_cdm, *spline_theta_baryon, *spline_theta_tot;
+	double m_Omega_m, m_Omega_b;
 	
 	
 	
@@ -41,14 +42,13 @@ private:
 			m_tab_Tk_baryon.clear();
 			m_tab_Tvk_cdm.clear();
 			m_tab_Tvk_baryon.clear();
+			m_tab_Tvk_tot.clear();
 			
-            double Tktotmin = 1e30, Tkcmin = 1e30, Tkbmin = 1e30, Tkvcmin = 1e30, Tkvbmin = 1e30;
-			double ktotmin = 1e30, kcmin = 1e30, kbmin = 1e30, kvcmin = 1e30, kvbmin = 1e30;
-            
-			while( !ifs.eof() ){
-				getline(ifs,line);
+			//.. read until the stream is exhausted; this also keeps a last row without trailing newline
+			while( std::getline(ifs,line) ){
 				
-				if(ifs.eof()) break;
+				//.. skip blank lines
+				if( line.find_first_not_of(" \t\r") == std::string::npos ) continue;
 				
 				std::stringstream ss(line);
 				
@@ -63,32 +63,44 @@ private:
                 // store log(k)
                 m_tab_k.push_back( log10(k) );
                 
+                // total matter velocity TF: mass-weighted mean of the cdm and baryon ones (as in the camb_file plugin)
+                double Tkvtot = ( m_Omega_b < 1e-6 )? Tkvc : ((m_Omega_m-m_Omega_b)*Tkvc+m_Omega_b*Tkvb)/m_Omega_m;
+                
                 // store linear TF values now, will take logs later
 				m_tab_Tk_tot.push_back( Tktot );
 				m_tab_Tk_baryon.push_back( Tkb );
 				m_tab_Tk_cdm.push_back( Tkc );
 				m_tab_Tvk_cdm.push_back( Tkvc );
 				m_tab_Tvk_baryon.push_back( Tkvb );
-                
-                // save point where the function was last positive in case
-                if( Tktot > 0.0 && Tktot < Tktotmin ){ Tktotmin = Tktot; ktotmin = k; }
-                if( Tkc > 0.0 && Tkc < Tkcmin ){ Tkcmin = Tkc; kcmin = k; }
-                if( Tkb > 0.0 && Tkb < Tkbmin ){ Tkbmin = Tkb; kbmin = k; }
-                if( Tkvc > 0.0 && Tkvc < Tkvcmin ){ Tkvcmin = Tkvc; kvcmin = k; }
-                if( Tkvb > 0.0 && Tkvb < Tkvbmin ){ Tkvbmin = Tkvb; kvbmin = k; }
+				m_tab_Tvk_tot.push_back( Tkvtot );
 			}
             
-            for( size_t i=0; i<m_tab_k.size(); ++i )
-            {
-                double ik2 = 1.0/pow(10.0,2.0*m_tab_k[i]);
-                // take logarithms, if TF negative, extrapolate from smallest positive point with k**(-2)...
-                // this should disappear again upon integration with linger++
-                m_tab_Tk_tot[i]     = log10( (m_tab_Tk_tot[i]>0.0)? m_tab_Tk_tot[i] : Tktotmin*ktotmin*ik2 );
-                m_tab_Tk_cdm[i]     = log10( (m_tab_Tk_cdm[i]>0.0)? m_tab_Tk_cdm[i] : Tkcmin*kcmin*ik2 );
-                m_tab_Tk_baryon[i]  = log10( (m_tab_Tk_baryon[i]>0.0)? m_tab_Tk_baryon[i] : Tkbmin*kbmin*ik2 );
-                m_tab_Tvk_cdm[i]    = log10( (m_tab_Tvk_cdm[i]>0.0)? m_tab_Tvk_cdm[i] : Tkvcmin*kvcmin*ik2 );
-                m_tab_Tvk_baryon[i] = log10( (m_tab_Tvk_baryon[i]>0.0)? m_tab_Tvk_baryon[i] : Tkvbmin*kvbmin*ik2);
-            }
+            if( m_tab_k.size() < 3 )
+                throw std::runtime_error("Transfer function file \'"+m_filename_Tk+"\' contains fewer than 3 data rows");
+            
+            // take logarithms, if TF not positive, continue from the last positive point (k_p,T_p) at smaller k
+            // with T_p*(k_p/k)^2 (before the first positive point: constant continuation from it; tiny value
+            // for a column that is nowhere positive, e.g. an unused baryon column) ...
+            // this should disappear again upon integration with linger++
+            auto take_log = [&]( std::vector<double>& tab ){
+                double Tp = -1.0, kp2 = -1.0;
+                for( size_t i=0; i<tab.size(); ++i )
+                    if( tab[i] > 0.0 ){ Tp = tab[i]; break; }
+                for( size_t i=0; i<tab.size(); ++i )
+                {
+                    const double k2 = pow(10.0,2.0*m_tab_k[i]);   // k^2
+                    if( tab[i] > 0.0 ){ Tp = tab[i]; kp2 = k2; tab[i] = log10( tab[i] ); }
+                    else if( kp2 > 0.0 ) tab[i] = log10( Tp*kp2/k2 );
+                    else if( Tp > 0.0 )  tab[i] = log10( Tp );
+                    else                 tab[i] = -30.0;
+                }
+            };
+            take_log( m_tab_Tk_tot );
+            take_log( m_tab_Tk_cdm );
+            take_log( m_tab_Tk_baryon );
+            take_log( m_tab_Tvk_cdm );
+            take_log( m_tab_Tvk_baryon );
+            take_log( m_tab_Tvk_tot );
 			
 			ifs.close();			
 #ifdef WITH_MPI
@@ -104,6 +116,7 @@ private:
 			m_tab_Tk_baryon.assign(n,0);
 			m_tab_Tvk_cdm.assign(n,0);
 			m_tab_Tvk_baryon.assign(n,0);
+			m_tab_Tvk_tot.assign(n,0);
 		}
 		
 		MPI::COMM_WORLD.Bcast( &m_tab_k[0],  n, MPI_DOUBLE, 0 );
@@ -112,6 +125,7 @@ private:
 		MPI::COMM_WORLD.Bcast( &m_tab_Tk_baryon[0], n, MPI_DOUBLE, 0 );
 		MPI::COMM_WORLD.Bcast( &m_tab_Tvk_cdm[0], n, MPI_DOUBLE, 0 );
 		MPI::COMM_WORLD.Bcast( &m_tab_Tvk_baryon[0], n, MPI_DOUBLE, 0 );
+		MPI::COMM_WORLD.Bcast( &m_tab_Tvk_tot[0], n, MPI_DOUBLE, 0 );
 #endif
 		
 	}
@@ -121,6 +135,8 @@ public:
 	: transfer_function_plugin( cf, cp )
 	{
 		m_filename_Tk = pcf_->get_value<std::string>("cosmology","transfer_file");
+		m_Omega_m = cp["Omega_m"];
+		m_Omega_b = cp["Omega_b"];
 		
 		read_table( );
 		
@@ -129,18 +145,21 @@ public:
 		acc_dbaryon = gsl_interp_accel_alloc();
 		acc_theta_cdm = gsl_interp_accel_alloc();
 		acc_theta_baryon = gsl_interp_accel_alloc();
+		acc_theta_tot = gsl_interp_accel_alloc();
 		
 		spline_dtot = gsl_spline_alloc( gsl_interp_cspline, m_tab_k.size() );
 		spline_dcdm = gsl_spline_alloc( gsl_interp_cspline, m_tab_k.size() );
 		spline_dbaryon = gsl_spline_alloc( gsl_interp_cspline, m_tab_k.size() );
 		spline_theta_cdm = gsl_spline_alloc( gsl_interp_cspline, m_tab_k.size() );
 		spline_theta_baryon = gsl_spline_alloc( gsl_interp_cspline, m_tab_k.size() );
+		spline_theta_tot = gsl_spline_alloc( gsl_interp_cspline, m_tab_k.size() );
 		
 		gsl_spline_init (spline_dtot, &m_tab_k[0], &m_tab_Tk_tot[0], m_tab_k.size() );
 		gsl_spline_init (spline_dcdm, &m_tab_k[0], &m_tab_Tk_cdm[0], m_tab_k.size() );
 		gsl_spline_init (spline_dbaryon, &m_tab_k[0], &m_tab_Tk_baryon[0], m_tab_k.size() );
 		gsl_spline_init (spline_theta_cdm, &m_tab_k[0], &m_tab_Tvk_cdm[0], m_tab_k.size() );
 		gsl_spline_init (spline_theta_baryon, &m_tab_k[0], &m_tab_Tvk_baryon[0], m_tab_k.size() );
+		gsl_spline_init (spline_theta_tot, &m_tab_k[0], &m_tab_Tvk_tot[0], m_tab_k.size() );
 		
 		tf_distinct_ = true;
 		tf_withvel_  = true;
@@ -153,12 +172,14 @@ public:
 		gsl_spline_free (spline_dbaryon);
 		gsl_spline_free (spline_theta_cdm);
 		gsl_spline_free (spline_theta_baryon);
+		gsl_spline_free (spline_theta_tot);
 		
 		gsl_interp_accel_free (acc_dtot);
 		gsl_interp_accel_free (acc_dcdm);
 		gsl_interp_accel_free (acc_dbaryon);
 		gsl_interp_accel_free (acc_theta_cdm);
 		gsl_interp_accel_free (acc_theta_baryon);
+		gsl_interp_accel_free (acc_theta_tot);
 	}
 	
 	inline double extrap_left( double k, const tf_type& type ) const
@@ -184,6 +205,10 @@ public:
 			case theta_baryon:
 				v1 = m_tab_Tvk_baryon[0];
 				v2 = m_tab_Tvk_baryon[1];
+				break;
+			case theta_matter:
+				v1 = m_tab_Tvk_tot[0];
+				v2 = m_tab_Tvk_tot[1];
 				break;
 			case delta_matter: 
 				v1 = m_tab_Tk_tot[0];
@@ -224,6 +249,10 @@ public:
 			case theta_baryon:
 				v1 = m_tab_Tvk_baryon[n1];
 				v2 = m_tab_Tvk_baryon[n];
+				break;
+			case theta_matter:
+				v1 = m_tab_Tvk_tot[n1];
+				v2 = m_tab_Tvk_tot[n];
 				break;
 			case delta_matter: 
 				v1 = m_tab_Tk_tot[n1];
@@ -269,6 +298,8 @@ public:
 				return pow(10.0, gsl_spline_eval (spline_theta_cdm, lk, acc_theta_cdm) );
 			case theta_baryon:
 				return pow(10.0, gsl_spline_eval (spline_theta_baryon, lk, acc_theta_baryon) );
+			case theta_matter:
+				return pow(10.0, gsl_spline_eval (spline_theta_tot, lk, acc_theta_tot) );
 			case delta_matter: 
 				return pow(10.0, gsl_spline_eval (spline_dtot, lk, acc_dtot) );
 				

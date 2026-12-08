@@ -59,9 +59,10 @@ private:
       m_kmax = -1e30;
       std::ofstream ofs("dump_transfer.txt");
 
-      while (!ifs.eof()) {
-        getline(ifs, line);
-        if (ifs.eof()) break;
+      // read until the stream is exhausted (keeps a last row without trailing newline)
+      while (std::getline(ifs, line)) {
+        // skip blank lines
+        if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
 
         // OH: ignore line if it has a comment:
         if (line.find("#") != std::string::npos) continue;

@@ -149,6 +149,15 @@ void fft_interpolate(m1 &V, m2 &v, int margin, bool from_basegrid = false)
 	real_t *rfine = new real_t[nxf * nyf * nzfp];
 	complex_t *cfine = reinterpret_cast<complex_t *>(rfine);
 
+	// the top grid is periodic, so the cut-out may wrap around it; a deeper patch must lie inside its parent
+	const int nxV = V.size(0), nyV = V.size(1), nzV = V.size(2);
+	if (!from_basegrid && (oxf < 0 || oyf < 0 || ozf < 0 || oxf + (int)nxc > nxV || oyf + (int)nyc > nyV || ozf + (int)nzc > nzV))
+	{
+		music::elog.Print("FFT interpolate: padded patch at offset (%d,%d,%d) with size (%d,%d,%d) is not inside its parent grid of size (%d,%d,%d)",
+						  oxf, oyf, ozf, (int)nxc, (int)nyc, (int)nzc, nxV, nyV, nzV);
+		throw std::runtime_error("FFT interpolate: padded refinement patch is not inside its parent grid");
+	}
+
 	// copy coarse data to rcoarse[.]
 	memset(rcoarse, 0, sizeof(real_t) * nxc * nyc * nzcp);
 
@@ -157,11 +166,8 @@ void fft_interpolate(m1 &V, m2 &v, int margin, bool from_basegrid = false)
 		for (int j = 0; j < (int)nyc; ++j)
 			for (int k = 0; k < (int)nzc; ++k)
 			{
-				int ii(i);
-				int jj(j);
-				int kk(k);
-				size_t q = ((size_t)ii * nyc + (size_t)jj) * nzcp + (size_t)kk;
-				rcoarse[q] = V(oxf + i, oyf + j, ozf + k);
+				size_t q = ((size_t)i * nyc + (size_t)j) * nzcp + (size_t)k;
+				rcoarse[q] = V((oxf + i + nxV) % nxV, (oyf + j + nyV) % nyV, (ozf + k + nzV) % nzV);
 			}
 
 #pragma omp parallel for

@@ -469,8 +469,15 @@ struct interp_O3_fluxcorr
 			nz = u->size(2);
 		
 		//... set boundary condition for fine grid
-		#pragma omp parallel for schedule(dynamic)
-		for( int ix=-1; ix<=nx; ++ix )
+		//... the faces ix=-1 and ix=nx read edge ghost cells that the y- and z-faces of the inner ix write,
+		//... so they are done before and after the inner ix (as in serial order); the barrier of omp for separates the phases
+		#pragma omp parallel
+		for( int phase=0; phase<3; ++phase )
+		{
+		const int ixbeg = (phase==0)? -1 : (phase==1)? 0 : nx;
+		const int ixend = (phase==0)? -1 : (phase==1)? nx-1 : nx;
+		#pragma omp for schedule(dynamic)
+		for( int ix=ixbeg; ix<=ixend; ++ix )
 			for( int iy=-1; iy<=ny; ++iy )
 				for( int iz=-1; iz<=nz; ++iz )
 				{
@@ -639,6 +646,7 @@ struct interp_O3_fluxcorr
 						
 					}
 				}
+		}
 		
 	}
 };
@@ -677,8 +685,15 @@ struct interp_O5_fluxcorr
 		nz = u->size(2);
 		
 		//... set boundary condition for fine grid
-		#pragma omp parallel for schedule(dynamic)
-		for( int ix=-1; ix<=nx; ++ix )
+		//... the faces ix=-1 and ix=nx read edge ghost cells that the y- and z-faces of the inner ix write,
+		//... so they are done before and after the inner ix (as in serial order); the barrier of omp for separates the phases
+		#pragma omp parallel
+		for( int phase=0; phase<3; ++phase )
+		{
+		const int ixbeg = (phase==0)? -1 : (phase==1)? 0 : nx;
+		const int ixend = (phase==0)? -1 : (phase==1)? nx-1 : nx;
+		#pragma omp for schedule(dynamic)
+		for( int ix=ixbeg; ix<=ixend; ++ix )
 			for( int iy=-1; iy<=ny; ++iy )
 				for( int iz=-1; iz<=nz; ++iz )
 				{
@@ -947,6 +962,7 @@ struct interp_O5_fluxcorr
 						}
 					}
 				}
+		}
 	}
 };
 
@@ -984,8 +1000,15 @@ struct interp_O7_fluxcorr
 		nz = u->size(2);
 		
 		//... set boundary condition for fine grid
-#pragma omp parallel for schedule(dynamic)
-		for( int ix=-1; ix<=nx; ++ix )
+		//... the faces ix=-1 and ix=nx read edge ghost cells that the y- and z-faces of the inner ix write,
+		//... so they are done before and after the inner ix (as in serial order); the barrier of omp for separates the phases
+		#pragma omp parallel
+		for( int phase=0; phase<3; ++phase )
+		{
+		const int ixbeg = (phase==0)? -1 : (phase==1)? 0 : nx;
+		const int ixend = (phase==0)? -1 : (phase==1)? nx-1 : nx;
+		#pragma omp for schedule(dynamic)
+		for( int ix=ixbeg; ix<=ixend; ++ix )
 			for( int iy=-1; iy<=ny; ++iy )
 				for( int iz=-1; iz<=nz; ++iz )
 				{
@@ -1283,6 +1306,7 @@ struct interp_O7_fluxcorr
 						}
 					}
 				}
+		}
 	}
 };
 

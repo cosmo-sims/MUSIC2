@@ -126,7 +126,10 @@ protected:
 
 public:
 	bool m_modsource;
-	
+
+	//! number of cells the stencil reaches from the centre
+	static constexpr int extent{nextent};
+
 public:
 	explicit base_stencil( bool amodsource = false )
 	: m_modsource( amodsource )

@@ -171,19 +171,15 @@ void solver<S, I, O>::SOR(real_t h, MeshvarBnd<real_t> *u, const MeshvarBnd<real
 			// alpha = 2 / (1 + 4 * atan(1.0) / double(u->size(0)))-1.0, //.. ideal alpha
 			ialpha = 1.0 - alpha;
 
+	// cells of one colour do not read each other (see GaussSeidel)
+	constexpr int ncolors = S::extent + 1;
+	for (int color = 0; color < ncolors; ++color)
 #pragma omp parallel for
-	for (int ix = 0; ix < nx; ++ix)
-		for (int iy = 0; iy < ny; ++iy)
-			for (int iz = 0; iz < nz; ++iz)
-				if ((ix + iy + iz) % 2 == 0)
-					(*u)(ix, iy, iz) = ialpha * uold(ix, iy, iz) + alpha * (m_scheme.rhs(uold, ix, iy, iz) + h2 * (*f)(ix, iy, iz)) * c0;
-
-#pragma omp parallel for
-	for (int ix = 0; ix < nx; ++ix)
-		for (int iy = 0; iy < ny; ++iy)
-			for (int iz = 0; iz < nz; ++iz)
-				if ((ix + iy + iz) % 2 != 0)
-					(*u)(ix, iy, iz) = ialpha * uold(ix, iy, iz) + alpha * (m_scheme.rhs(*u, ix, iy, iz) + h2 * (*f)(ix, iy, iz)) * c0;
+		for (int ix = 0; ix < nx; ++ix)
+			for (int iy = 0; iy < ny; ++iy)
+				for (int iz = 0; iz < nz; ++iz)
+					if ((ix + iy + iz) % ncolors == color)
+						(*u)(ix, iy, iz) = ialpha * uold(ix, iy, iz) + alpha * (m_scheme.rhs(*u, ix, iy, iz) + h2 * (*f)(ix, iy, iz)) * c0;
 }
 
 template <class S, class I, class O>
@@ -198,12 +194,15 @@ void solver<S, I, O>::GaussSeidel(real_t h, MeshvarBnd<real_t> *u, const Meshvar
 			c0 = -1.0 / m_scheme.ccoeff(),
 			h2 = h * h;
 
-	for (int color = 0; color < 2; ++color)
+	// multicolour ordering: the stencils reach S::extent cells along the axes only, so with
+	// S::extent+1 colours the cells of one colour do not read each other and can be updated in parallel
+	constexpr int ncolors = S::extent + 1;
+	for (int color = 0; color < ncolors; ++color)
 		#pragma omp parallel for collapse(3)
 		for (int ix = 0; ix < nx; ++ix)
 			for (int iy = 0; iy < ny; ++iy)
 				for (int iz = 0; iz < nz; ++iz)
-					if ((ix + iy + iz) % 2 == color)
+					if ((ix + iy + iz) % ncolors == color)
 						(*u)(ix, iy, iz) = (m_scheme.rhs(*u, ix, iy, iz) + h2 * (*f)(ix, iy, iz)) * c0;
 }
 

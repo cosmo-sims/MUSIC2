@@ -21,23 +21,27 @@
 #include "output.hh"
 #include "mg_interp.hh"
 #include "mesh.hh"
+#include "gadget_io_util.hh"
 
 
 #define get_lagrange_coord(x,i) ( ((x)>>(20*(2-(i))))&1048575ll)
 #define get_lagrange_ID(ix,iy,iz) ((((long long)(ix))<<40)+(((long long)(iy))<<20)+((long long)(iz)))
 
-#define REMOVE_REFINEMENT_COUNTER(x) ((x)&(~(15ll<<60)))
-#define ADD_REFINEMENT_COUNTERS(x,y) ((x)+((y)&(15ll<<60)))  // adds the counter of y to x, maintains rest of x
-#define SET_REFINEMENT_COUNTER(x,n) ((((x)&(~(15ll<<60)))+(((long long)n)<<60)))
+#define REFINEMENT_COUNTER_MASK ((long long)(15ull<<60))
+#define FREE_PARTICLE_BIT ((long long)(1ull<<63))
+
+#define REMOVE_REFINEMENT_COUNTER(x) ((x)&(~REFINEMENT_COUNTER_MASK))
+#define ADD_REFINEMENT_COUNTERS(x,y) ((x)+((y)&REFINEMENT_COUNTER_MASK))  // adds the counter of y to x, maintains rest of x
+#define SET_REFINEMENT_COUNTER(x,n) ((((x)&(~REFINEMENT_COUNTER_MASK))+((long long)(((unsigned long long)(n))<<60))))
 #define GET_REFINEMENT_COUNTER(x) (((x)>>60)&(15ll))
 #define GET_SUBSHIFT(lid,i,refl) ((lid >> (20*((i)+1)-refl))&1ll)
 
 
-#define REMOVE_FREE_PARTICLE_BIT(x) ((x)&(~(1ll<<63)))
-#define SET_FREE_PARTICLE_BIT(x) ((x) |= (1ll<<63))
+#define REMOVE_FREE_PARTICLE_BIT(x) ((x)&(~FREE_PARTICLE_BIT))
+#define SET_FREE_PARTICLE_BIT(x) ((x) |= FREE_PARTICLE_BIT)
 #define GET_FREE_PARTICLE_BIT(x) ((x>>63)&1ll)
 
-#define REMOVE_DECORATION_BITS(x) ((x)&(~(1ll<<63))&(~(15ll<<60)))
+#define REMOVE_DECORATION_BITS(x) ((x)&(~FREE_PARTICLE_BIT)&(~REFINEMENT_COUNTER_MASK))
 
 
 typedef float MyFloat;
@@ -675,7 +679,8 @@ protected:
 			
 			//... write the header .......................................................
 			
-			header this_header( header_ );
+			header this_header;
+			memcpy( &this_header, &header_, sizeof(header) ); // also copies the zeroed padding
             this_header.npart[1] = nftype1_per_file[ifile];
             this_header.npart[2] = nftype2_per_file[ifile];
             this_header.npart[5] = nftype5_per_file[ifile];
@@ -687,7 +692,7 @@ protected:
 			
 			
 			//... particle positions ..................................................
-			blksize = 3ul*np_this_file*sizeof(T_store);
+			blksize = gadget_io::record_marker(3ul*np_this_file*sizeof(T_store), "position");
 			ofs_.write( (char *)&blksize, sizeof(int) );
 			
 			npleft = np_this_file;
@@ -705,9 +710,9 @@ protected:
 				
 				for( size_t i=0; i<n2read; ++i )
 				{
-					adata3.push_back( fmod(tmp1[i]+header_.BoxSize,header_.BoxSize) );
-					adata3.push_back( fmod(tmp2[i]+header_.BoxSize,header_.BoxSize) );
-					adata3.push_back( fmod(tmp3[i]+header_.BoxSize,header_.BoxSize) );
+					adata3.push_back( gadget_io::wrap_position<T_store>(tmp1[i],header_.BoxSize) );
+					adata3.push_back( gadget_io::wrap_position<T_store>(tmp2[i],header_.BoxSize) );
+					adata3.push_back( gadget_io::wrap_position<T_store>(tmp3[i],header_.BoxSize) );
 				}
 				ofs_.write( reinterpret_cast<char*>(&adata3[0]), 3*n2read*sizeof(T_store) );
 				
@@ -723,7 +728,7 @@ protected:
 			
 			
 			//... particle velocities ..................................................
-			blksize = 3ul*np_this_file*sizeof(T_store);
+			blksize = gadget_io::record_marker(3ul*np_this_file*sizeof(T_store), "velocity");
 			ofs_.write( reinterpret_cast<char*>(&blksize), sizeof(int) );
 			
 			iffs1.open( fnvx, num_p*sizeof(T_store), wrote_p*sizeof(T_store) );
@@ -763,7 +768,7 @@ protected:
                 ids.assign(curr_block_buf_size,0);
                 npleft	= np_this_file;
                 n2read	= std::min(curr_block_buf_size,npleft);
-                blksize = sizeof(size_t)*np_this_file;
+                blksize = gadget_io::record_marker(sizeof(size_t)*np_this_file, "ID");
                 
                 
                 //... generate contiguous IDs and store in file ..
@@ -788,7 +793,7 @@ protected:
 				
 				npleft = np_this_file;
                 n2read  = std::min(curr_block_buf_size,npleft);
-				blksize = np_this_file*sizeof(T_store);
+				blksize = gadget_io::record_marker(np_this_file*sizeof(T_store), "mass");
                 
 				ofs_.write( reinterpret_cast<char*>(&blksize), sizeof(int) );
 				while( n2read > 0ul )
@@ -816,7 +821,7 @@ protected:
 				
 				npleft = 8*np_this_file;
                 n2read  = std::min(curr_block_buf_size,npleft);
-				blksize = 8*np_this_file*sizeof(long long);
+				blksize = gadget_io::record_marker(8*np_this_file*sizeof(long long), "vertex ID");
                 
 				ofs_.write( reinterpret_cast<char*>(&blksize), sizeof(int) );
 				while( n2read > 0ul )
@@ -842,7 +847,7 @@ protected:
 				
 				npleft = np_this_file;
                 n2read  = std::min(curr_block_buf_size,npleft);
-				blksize = np_this_file*sizeof(size_t);
+				blksize = gadget_io::record_marker(np_this_file*sizeof(size_t), "Lagrange ID");
                 
 				ofs_.write( reinterpret_cast<char*>(&blksize), sizeof(int) );
 				while( n2read > 0ul )
@@ -868,7 +873,7 @@ protected:
 				
 				npleft = np_this_file;
                 n2read  = std::min(curr_block_buf_size,npleft);
-				blksize = np_this_file*sizeof(int);
+				blksize = gadget_io::record_marker(np_this_file*sizeof(int), "level");
                 
 				ofs_.write( reinterpret_cast<char*>(&blksize), sizeof(int) );
 				while( n2read > 0ul )
@@ -917,6 +922,16 @@ public:
 	gadget_tetmesh_output_plugin( config_file& cf )
 	: output_plugin( cf )
 	{
+		//... zero the whole header, including the padding bytes that are written to file
+		memset( &header_, 0, sizeof(header) );
+
+		//... Lagrange IDs store 20 bits per dimension
+		if( levelmax_ > 20 )
+		{
+			music::elog.Print("Output plug-in \'gadget_tetmesh\' supports levelmax <= 20 (Lagrange IDs have 20 bits per dimension), but levelmax = %u.", levelmax_);
+			throw std::runtime_error("gadget_tetmesh output plug-in: levelmax > 20 is not supported");
+		}
+
 		block_buf_size_ = cf_.get_value_safe<unsigned>("output","gadget_blksize",1048576);
 		
 		//... ensure that everyone knows we want to do SPH
@@ -926,6 +941,11 @@ public:
 		npartmax_ = 1<<30;
 		
 		nfiles_ = cf.get_value_safe<unsigned>("output","gadget_num_files",1);
+		if( nfiles_ < 1 )
+		{
+			music::elog.Print("Gadget: \'gadget_num_files\' must be at least 1 (got %u).", nfiles_);
+			throw std::runtime_error("Gadget output plugin: gadget_num_files must be at least 1");
+		}
       
         blongids_ = cf.get_value_safe<bool>("output","gadget_longids",false);
       
@@ -1186,13 +1206,16 @@ public:
         np_type5_ = num_p_t5;
         
         header_.npart[1] = num_p_t1;
-        header_.npartTotal[1] = num_p_t1;
+        header_.npartTotal[1] = (unsigned)num_p_t1;
+        header_.npartTotalHighWord[1] = (unsigned)(num_p_t1 >> 32);
         
         header_.npart[2] = num_p_t2;
-        header_.npartTotal[2] = num_p_t2;
+        header_.npartTotal[2] = (unsigned)num_p_t2;
+        header_.npartTotalHighWord[2] = (unsigned)(num_p_t2 >> 32);
         
         header_.npart[5] = num_p_t5;
-        header_.npartTotal[5] = num_p_t5;
+        header_.npartTotal[5] = (unsigned)num_p_t5;
+        header_.npartTotalHighWord[5] = (unsigned)(num_p_t5 >> 32);
         
         music::ilog.Print("   active HR particles  (type 1) : %llu", num_p_t1 );
         music::ilog.Print("   active LR particles  (type 5) : %llu", num_p_t5 );
@@ -1210,6 +1233,7 @@ public:
 			std::ofstream ofs_temp( temp_fname, std::ios::binary|std::ios::trunc );
             
             double mfac = header_.Omega0 * rhoc * pow(header_.BoxSize,3.);
+            double mass_type2 = 0.0, mass_all = 0.0;
             
             size_t blksize = sizeof(T_store)*num_p;
 			ofs_temp.write( (char *)&blksize, sizeof(size_t) );
@@ -1218,8 +1242,17 @@ public:
             {
                 double pmass = mfac / (1ull << (3*P[ip].Level));
                 
+                // NOTE: the passive type-2 particles (inserted as "massless helper particles" in
+                // split_lagrange_cube) are given the same mass as the active particles of their
+                // level, so the total mass in the file exceeds Omega_m * rho_crit * V. Setting
+                // their mass to zero was disabled in the original code; the intent is unclear,
+                // so the behaviour is kept and the excess is reported below.
                 //if( P[ip].Type == 2 )
                 //    pmass = 0.0;
+                
+                mass_all += pmass;
+                if( P[ip].Type == 2 )
+                    mass_type2 += pmass;
             
                 if( temp_dat.size() < block_buf_size_ )
                     temp_dat.push_back( pmass );
@@ -1250,6 +1283,10 @@ public:
                 music::elog.Print("I/O error while writing temporary file for masses");
                 throw std::runtime_error("I/O error while writing temporary file for masses");
             }
+            
+            if( num_p_t2 > 0 )
+                music::wlog.Print("gadget_tetmesh: passive type-2 particles carry mass: total mass is %.4f%% above Omega_m*rho_crit*V (type 2: %g, all: %g, expected: %g)",
+                                  100.0*(mass_all/mfac-1.0), mass_type2, mass_all, mfac );
         }
         
         

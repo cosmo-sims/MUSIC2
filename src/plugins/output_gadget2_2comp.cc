@@ -9,10 +9,12 @@
  */
 
 #include <fstream>
+#include <cstring>
 #include "logger.hh"
 #include "output.hh"
 #include "mg_interp.hh"
 #include "mesh.hh"
+#include "gadget_io_util.hh"
 
 template <typename T_store = float>
 class gadget2_2comp_output_plugin : public output_plugin
@@ -366,7 +368,7 @@ protected:
 			ofs_.write((char *)&blksize, sizeof(int));
 
 			//... particle positions ..................................................
-			blksize = 3ul * np_this_file * sizeof(T_store);
+			blksize = gadget_io::record_marker(3ul * np_this_file * sizeof(T_store), "position");
 			ofs_.write((char *)&blksize, sizeof(int));
 
 			npleft = nfdm_per_file[ifile]; //+nc_per_file[ifile];
@@ -384,9 +386,9 @@ protected:
 
 				for (size_t i = 0; i < n2read; ++i)
 				{
-					adata3.push_back(fmod(tmp1[i] + header_.BoxSize, header_.BoxSize));
-					adata3.push_back(fmod(tmp2[i] + header_.BoxSize, header_.BoxSize));
-					adata3.push_back(fmod(tmp3[i] + header_.BoxSize, header_.BoxSize));
+					adata3.push_back(gadget_io::wrap_position<T_store>(tmp1[i], header_.BoxSize));
+					adata3.push_back(gadget_io::wrap_position<T_store>(tmp2[i], header_.BoxSize));
+					adata3.push_back(gadget_io::wrap_position<T_store>(tmp3[i], header_.BoxSize));
 				}
 				ofs_.write(reinterpret_cast<char *>(&adata3[0]), 3 * n2read * sizeof(T_store));
 
@@ -416,9 +418,9 @@ protected:
 
 					for (size_t i = 0; i < n2read; ++i)
 					{
-						adata3.push_back(fmod(tmp1[i] + header_.BoxSize, header_.BoxSize));
-						adata3.push_back(fmod(tmp2[i] + header_.BoxSize, header_.BoxSize));
-						adata3.push_back(fmod(tmp3[i] + header_.BoxSize, header_.BoxSize));
+						adata3.push_back(gadget_io::wrap_position<T_store>(tmp1[i], header_.BoxSize));
+						adata3.push_back(gadget_io::wrap_position<T_store>(tmp2[i], header_.BoxSize));
+						adata3.push_back(gadget_io::wrap_position<T_store>(tmp3[i], header_.BoxSize));
 					}
 					ofs_.write(reinterpret_cast<char *>(&adata3[0]), 3 * n2read * sizeof(T_store));
 
@@ -434,7 +436,7 @@ protected:
 			ofs_.write(reinterpret_cast<char *>(&blksize), sizeof(int));
 
 			//... particle velocities ..................................................
-			blksize = 3ul * np_this_file * sizeof(T_store);
+			blksize = gadget_io::record_marker(3ul * np_this_file * sizeof(T_store), "velocity");
 			ofs_.write(reinterpret_cast<char *>(&blksize), sizeof(int));
 
 			iffs1.open(fnvx, npcdm, wrote_dm * sizeof(T_store));
@@ -513,10 +515,7 @@ protected:
 
 			npleft = np_this_file;
 			n2read = std::min(curr_block_buf_size, npleft);
-			blksize = sizeof(unsigned) * np_this_file;
-
-			if (bneed_long_ids)
-				blksize = sizeof(size_t) * np_this_file;
+			blksize = gadget_io::record_marker((bneed_long_ids ? sizeof(size_t) : sizeof(unsigned)) * np_this_file, "ID");
 
 			//... generate contiguous IDs and store in file ..
 			ofs_.write(reinterpret_cast<char *>(&blksize), sizeof(int));
@@ -704,6 +703,14 @@ public:
 	gadget2_2comp_output_plugin(config_file &cf)
 			: output_plugin(cf) //, ofs_( fname_.c_str(), std::ios::binary|std::ios::trunc )
 	{
+		//... the coarse (type 5) particles of zoom simulations are not written by this plug-in
+		if (levelmax_ != levelmin_)
+		{
+			music::elog.Print("Output plug-in 'gadget2_2c' supports only unigrid ICs (levelmin = levelmax), but levelmin = %u, levelmax = %u.", levelmin_, levelmax_);
+			music::elog.Print("Use format 'gadget2' for zoom simulations.");
+			throw std::runtime_error("gadget2_2c output plug-in does not support zoom (multi-level) ICs");
+		}
+
 		block_buf_size_ = cf_.get_value_safe<unsigned>("output", "gadget_blksize", 2 * 1048576);
 
 		//... ensure that everyone knows we want to do SPH
@@ -713,6 +720,11 @@ public:
 		npartmax_ = 1 << 30;
 
 		nfiles_ = cf.get_value_safe<unsigned>("output", "gadget_num_files", 1);
+		if (nfiles_ < 1)
+		{
+			music::elog.Print("Gadget: 'gadget_num_files' must be at least 1 (got %u).", nfiles_);
+			throw std::runtime_error("Gadget output plugin: gadget_num_files must be at least 1");
+		}
 
 		/****************************************/
 		if (nfiles_ > 1)
@@ -748,6 +760,9 @@ public:
 		bmultimass_ = true;
 		if (levelmax_ == levelmin_)
 			bmultimass_ = false;
+
+		//... zero the whole header (incl. the unused fill bytes that are written to file)
+		memset(&header_, 0, sizeof(header));
 
 		for (int i = 0; i < 6; ++i)
 		{
@@ -794,14 +809,14 @@ public:
 		omegac_ = omegam_ - omegab_;
 
 		header_.OmegaLambda = cf.get_value<double>("cosmology", "Omega_L");
-		header_.HubbleParam = cf.get_value<double>("cosmology", "H0");
+		header_.HubbleParam = cf.get_value<double>("cosmology", "H0") / 100.0;
 
 		header_.flag_stellarage = 0;
 		header_.flag_metals = 0;
 
 		header_.flag_entropy_instead_u = 0;
 
-		header_.flag_doubleprecision = typeid(real_t) == typeid(double) ? 1 : 0;
+		header_.flag_doubleprecision = typeid(T_store) == typeid(double) ? 1 : 0;
 		std::cout << "header_.flag_doubleprecision " << header_.flag_doubleprecision << "\n";
 		header_.flag_ic_info = 0;
 
@@ -924,7 +939,7 @@ public:
 		header_.npartTotal[1] = (unsigned)npfine;
 		header_.npartTotal[5] = (unsigned)npcoarse;
 		header_.npartTotalHighWord[1] = (unsigned)(npfine >> 32);
-		header_.npartTotalHighWord[5] = (unsigned)(npfine >> 32);
+		header_.npartTotalHighWord[5] = (unsigned)(npcoarse >> 32);
 
 		// header_.num_files = (int)ceil((double)npart/(double)npartmax_);
 
@@ -1016,9 +1031,7 @@ public:
 
 			float lglass = glasshead.BoxSize;
 
-			blksize = sizeof(T_store) * glasshead.npart[1];
 			// ofs_temp.write( (char *)&blksize, sizeof(int) );
-			ofs_temp.write((char *)&blksize, sizeof(unsigned long long));
 
 			header_.npart[1] = glasshead.npart[1];
 			header_.npartTotal[1] = glasshead.npartTotal[1];
@@ -1120,10 +1133,10 @@ public:
 
 		header_.npart[1] = npfine;
 		header_.npart[5] = npcoarse;
-		header_.npartTotal[1] = npfine;
-		header_.npartTotal[5] = npcoarse;
-		header_.npartTotalHighWord[1] = 0;
-		header_.npartTotalHighWord[5] = 0;
+		header_.npartTotal[1] = (unsigned)npfine;
+		header_.npartTotal[5] = (unsigned)npcoarse;
+		header_.npartTotalHighWord[1] = (unsigned)(npfine >> 32);
+		header_.npartTotalHighWord[5] = (unsigned)(npcoarse >> 32);
 
 		//... collect displacements and convert to absolute coordinates with correct
 		//... units
@@ -1136,8 +1149,8 @@ public:
 		if (kpcunits_)
 			vfac /= 1000.0;
 
-		unsigned npart = npfine + npcoarse;
-		unsigned nwritten = 0;
+		size_t npart = npfine + npcoarse;
+		size_t nwritten = 0;
 		unsigned long long blksize;
 
 		char temp_fname[256];
@@ -1244,7 +1257,7 @@ public:
 		if (nwritten != npart)
 			throw std::runtime_error("Internal consistency error while writing temporary file for velocities");
 
-		ofs_temp.write((char *)&blksize, sizeof(int));
+		ofs_temp.write((char *)&blksize, sizeof(unsigned long long));
 
 		if (ofs_temp.bad())
 			throw std::runtime_error("I/O error while writing temporary file for velocities");
@@ -1288,8 +1301,8 @@ public:
 		if (kpcunits_)
 			vfac /= 1000.0;
 
-		unsigned npart = npfine + npcoarse;
-		unsigned nwritten = 0;
+		size_t npart = npfine + npcoarse;
+		size_t nwritten = 0;
 
 		char temp_fname[256];
 		snprintf(temp_fname, 256,  "___ic_temp_%05d.bin", 100 * id_gas_vel + coord);
@@ -1412,7 +1425,7 @@ public:
 		if (nwritten != npart)
 			throw std::runtime_error("Internal consistency error while writing temporary file for gas velocities");
 
-		ofs_temp.write((char *)&blksize, sizeof(int));
+		ofs_temp.write((char *)&blksize, sizeof(unsigned long long));
 
 		if (ofs_temp.bad())
 			throw std::runtime_error("I/O error while writing temporary file for gas velocities");
@@ -1550,9 +1563,6 @@ public:
 			// ofg.seekg( sizeof(float)*3*glasshead.npart[1], std::ios_base::cur );
 
 			float lglass = glasshead.BoxSize;
-
-			blksize = sizeof(T_store) * glasshead.npart[1];
-			ofs_temp.write((char *)&blksize, sizeof(unsigned long long));
 
 			header_.npart[2] = glasshead.npart[2];
 			header_.npartTotal[2] = glasshead.npartTotal[2];

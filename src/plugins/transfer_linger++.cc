@@ -49,12 +49,12 @@ private:
 
 			const double zero = 1e-10;
 
-			while (!ifs.eof())
+			//.. read until the stream is exhausted; this also keeps a last row without trailing newline
+			while (std::getline(ifs, line))
 			{
-				getline(ifs, line);
-
-				if (ifs.eof())
-					break;
+				//.. skip blank lines
+				if (line.find_first_not_of(" \t\r") == std::string::npos)
+					continue;
 
 				std::stringstream ss(line);
 

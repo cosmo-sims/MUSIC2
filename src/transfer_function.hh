@@ -158,18 +158,15 @@ std::unique_ptr<transfer_function_plugin> select_transfer_function_plugin(config
 class TransferFunction_k
 {
 public:
-	static transfer_function *ptf_;
-	static real_t nspec_;
+	transfer_function *ptf_;
+	real_t nspec_;
 	double pnorm_, sqrtpnorm_;
-	static tf_type type_;
+	tf_type type_;
 
 	TransferFunction_k(tf_type type, transfer_function *tf, real_t nspec, real_t pnorm)
-			: pnorm_(pnorm)
+			: ptf_(tf), nspec_(nspec), pnorm_(pnorm), type_(type)
 	{
-		ptf_ = tf;
-		nspec_ = nspec;
 		sqrtpnorm_ = sqrt(pnorm_);
-		type_ = type;
 
 		std::string fname("input_powerspec.txt");
 		if (type == delta_cdm || type == delta_matter)

@@ -41,7 +41,8 @@ private:
   interpolated_function_1d<true, true, false> delta_c_, delta_b_, delta_n_, delta_m_, theta_c_, theta_b_, theta_n_, theta_m_;
   interpolated_function_1d<true, true, false> delta_c0_, delta_b0_, delta_n0_, delta_m0_, theta_c0_, theta_b0_, theta_n0_, theta_m0_;
 
-  double zstart_, ztarget_, astart_, atarget_, kmax_, kmin_, h_, tnorm_;
+  double zstart_, ztarget_, astart_, atarget_, kmax_, kmin_, kmax_m_, h_, tnorm_;
+  bool use_de_fluid_ = false; // dark energy fluid (w_0 != -1 or w_a != 0) instead of a cosmological constant
 
   ClassParams pars_;
   std::unique_ptr<ClassEngine> the_ClassEngine_;
@@ -74,14 +75,24 @@ private:
     add_class_parameter("Omega_b", cosmo_params_.get("Omega_b"));
     add_class_parameter("Omega_cdm", cosmo_params_.get("Omega_c"));
     add_class_parameter("Omega_k", cosmo_params_.get("Omega_k"));
-    add_class_parameter("Omega_fld", 0.0);
     add_class_parameter("Omega_scf", 0.0);
 
-
-    // add_class_parameter("fluid_equation_of_state","CLP");
-    // add_class_parameter("w0_fld", -1 );
-    // add_class_parameter("wa_fld", 0. );
-    // add_class_parameter("cs2_fld", 1);
+    //--- dark energy -------------------------------------------------
+    // MUSIC's growth factors use w(a) = w_0 + w_a (1-a), so pass it on to CLASS
+    if( cosmo_params_.get("w_0") != -1.0 || cosmo_params_.get("w_a") != 0.0 ){
+      // dark energy fluid (CPL equation of state, CLASS defaults cs2_fld = 1 and PPF);
+      // Omega_fld is left unspecified so that CLASS fills it by the closure relation
+      use_de_fluid_ = true;
+      add_class_parameter("Omega_Lambda", 0.0);
+      add_class_parameter("fluid_equation_of_state", "CLP");
+      add_class_parameter("w0_fld", cosmo_params_.get("w_0"));
+      add_class_parameter("wa_fld", cosmo_params_.get("w_a"));
+      music::ilog << "CLASS: using a dark energy fluid with w0_fld = " << cosmo_params_.get("w_0")
+                  << ", wa_fld = " << cosmo_params_.get("w_a") << std::endl;
+    }else{
+      // cosmological constant, Omega_Lambda is filled by CLASS from the closure relation
+      add_class_parameter("Omega_fld", 0.0);
+    }
 
     //--- massive neutrinos -------------------------------------------
 #if 0
@@ -95,10 +106,15 @@ private:
     add_class_parameter("N_ur", cosmo_params_.get("N_ur"));
     add_class_parameter("N_ncdm", cosmo_params_.get("N_nu_massive"));
     if( cosmo_params_.get("N_nu_massive") > 0 ){
+      // comma-separated list of the non-zero masses (N_nu_massive entries); T_ncdm and deg_ncdm
+      // are not passed, CLASS then uses its defaults (0.71611 and 1) for every species
       std::stringstream sstr;
-      if( cosmo_params_.get("m_nu1") > 1e-9 ) sstr << cosmo_params_.get("m_nu1");
-      if( cosmo_params_.get("m_nu2") > 1e-9 ) sstr << ", " << cosmo_params_.get("m_nu2");
-      if( cosmo_params_.get("m_nu3") > 1e-9 ) sstr << ", " << cosmo_params_.get("m_nu3");
+      for( auto key : {"m_nu1", "m_nu2", "m_nu3"} ){
+        if( cosmo_params_.get(key) > 1e-9 ){
+          if( !sstr.str().empty() ) sstr << ", ";
+          sstr << cosmo_params_.get(key);
+        }
+      }
       add_class_parameter("m_ncdm", sstr.str().c_str());
     }
     
@@ -181,6 +197,19 @@ private:
 
     const double h  = cosmo_params_.get("h");
 
+    // CLASS's delta_tot and theta_tot include every species except a cosmological constant: with a dark
+    // energy fluid they are normalised by rho_tot including rho_fld (and contain its perturbations), so they
+    // are not the matter transfer functions. Use the mass-weighted mean of cdm, baryons and massive neutrinos.
+    if( use_de_fluid_ ){
+      const double Oc = cosmo_params_.get("Omega_c"), Ob = cosmo_params_.get("Omega_b");
+      const double On = (cosmo_params_.get("N_nu_massive") > 0)? cosmo_params_.get("Omega_nu_massive") : 0.0;
+      for (size_t i = 0; i < k.size(); ++i)
+      {
+        dm[i] = (Oc * dc[i] + Ob * db[i] + ((On > 0.0)? On * dn[i] : 0.0)) / (Oc + Ob + On);
+        tm[i] = (Oc * tc[i] + Ob * tb[i] + ((On > 0.0)? On * tn[i] : 0.0)) / (Oc + Ob + On);
+      }
+    }
+
     for (size_t i = 0; i < k.size(); ++i)
     {
       // convert to 'CAMB' format, since we interpolate loglog and
@@ -195,6 +224,31 @@ private:
       tn[i] = -tn[i] * ik2;
       tm[i] = -tm[i] * ik2;
     }
+
+    // the tables are interpolated in log-log, so they must be positive: replace non-positive values
+    // by a continuation T_p (k_p/k)^2 from the last positive point (k_p,T_p) at smaller k, and warn
+    // for the species MUSIC uses (the neutrino ones are not used and may be zero if N_ncdm = 0)
+    auto make_positive = [&]( std::vector<double>& tab, const char* name, bool warn ){
+      size_t nbad = 0;
+      double Tp = -1.0, kp = -1.0, kbad = 0.0;
+      for( size_t i=0; i<tab.size(); ++i ){
+        if( tab[i] > 0.0 ){ Tp = tab[i]; kp = k[i]; continue; }
+        if( nbad++ == 0 ) kbad = k[i];
+        tab[i] = (Tp > 0.0)? Tp * (kp/k[i]) * (kp/k[i]) : 1e-30;
+      }
+      if( nbad > 0 && warn )
+        music::wlog << "CLASS transfer function " << name << " at z = " << z << " is not positive at " << nbad
+                    << " of " << tab.size() << " wave numbers (first at k = " << kbad / h
+                    << " h/Mpc); replaced by a k^-2 continuation from the last positive point." << std::endl;
+    };
+    make_positive( dc, "delta_cdm", true );
+    make_positive( db, "delta_baryon", true );
+    make_positive( dm, "delta_matter", true );
+    make_positive( tc, "theta_cdm", true );
+    make_positive( tb, "theta_baryon", true );
+    make_positive( tm, "theta_matter", true );
+    make_positive( dn, "delta_ncdm", false );
+    make_positive( tn, "theta_ncdm", false );
   }
 
 public:
@@ -264,6 +318,7 @@ public:
 
     kmin_ = k[0];
     kmax_ = k.back();
+    kmax_m_ = k[k.size() - 2];
 
     music::ilog << "CLASS table contains k = " << this->get_kmin() << " to " << this->get_kmax() << " h Mpc-1." << std::endl;
 
@@ -280,11 +335,26 @@ public:
   {
     k *= h_;
 
-    if (k < kmin_ || k > kmax_)
+    // outside the CLASS table: constant continuation for k < kmin (the tables, -delta/k^2, are flat for
+    // k -> 0), power law through the last two table points for k > kmax (like the tabulated TF plugins)
+    if (k < kmin_)
     {
-      return 0.0;
+      return this->compute_table(kmin_, type) * tnorm_;
+    }
+    if (k > kmax_)
+    {
+      const double v1 = this->compute_table(kmax_m_, type), v2 = this->compute_table(kmax_, type);
+      if (v1 <= 0.0 || v2 <= 0.0) // only possible for the differences delta_bc, theta_bc
+        return v2 * tnorm_;
+      return v2 * std::pow(k / kmax_, std::log(v2 / v1) / std::log(kmax_ / kmax_m_)) * tnorm_;
     }
 
+    return this->compute_table(k, type) * tnorm_;
+  }
+
+  //! evaluate the interpolated tables (without normalisation) at k in 1/Mpc inside [kmin_, kmax_]
+  inline double compute_table(double k, tf_type type) const
+  {
     real_t val(0.0);
     switch (type)
     {
@@ -322,7 +392,7 @@ public:
     default:
       throw std::runtime_error("Invalid type requested in transfer function evaluation");
     }
-    return val * tnorm_;
+    return val;
   }
 
   inline double get_kmin(void) const { return kmin_ / h_; }

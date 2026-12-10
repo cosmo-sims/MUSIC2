@@ -95,7 +95,11 @@ private:
         // set ICs, very deep in radiation domination
         const double a0 = 1e-10;
         const double D0 = a0;
-        const double Dprime0 = 2.0 * D0 * H_of_a(a0) / std::pow(phys_const::c_SI, 2);
+        // growing-mode slope dlog D/dlog a at a0: Meszaros solution D ~ 1 + 3a/(2a_eq) with a_eq = Omega_r/Omega_m
+        // (dlog D/dlog a = 1 for Omega_r = 0); dD/dtau = D * (dlog D/dlog a) * a H since da/dtau = a^2 H
+        const double Omega_r( cosmo_param_["Omega_r"] ), Omega_m0( cosmo_param_["Omega_m"] );
+        const double dlogDdloga0 = 1.5 * a0 * Omega_m0 / (Omega_r + 1.5 * a0 * Omega_m0);
+        const double Dprime0 = D0 * dlogDdloga0 * a0 * H_of_a(a0);
         const double t0 = 1.0 / (a0 * H_of_a(a0));
 
         v_t y0({a0, D0, Dprime0});
@@ -182,14 +186,25 @@ public:
         // set up transfer functions and compute normalisation
         transfer_function_ = select_transfer_function_plugin(cf, cosmo_param_);
         transfer_function_->intialise();
+
+        // massive neutrinos (default m_nu1 = 0.06 eV) are only modelled by the CLASS plugin; all other
+        // transfer functions treat them as cold matter (they are part of Omega_m), as does the growth factor
+        if( cosmo_param_["Omega_nu_massive"] > 0.0 && cf.get_value<std::string>("cosmology", "transfer") != "CLASS" ){
+            music::ilog << "Note: massive neutrinos (sum m_nu = " << cosmo_param_["Omega_nu_massive"] * 93.14 * cosmo_param_["h"] * cosmo_param_["h"]
+                        << " eV, Omega_nu = " << cosmo_param_["Omega_nu_massive"] << ") are treated as cold matter by transfer = "
+                        << cf.get_value<std::string>("cosmology", "transfer") << ";" << std::endl
+                        << "      only transfer = CLASS includes them in the transfer functions. Set m_nu1 = 0 to silence this note." << std::endl;
+        }
         if( !transfer_function_->tf_isnormalised_ ){
             cosmo_param_.set("pnorm", this->compute_pnorm_from_sigma8()*Dplus_start_*Dplus_start_ );
             music::ilog << "Fixing PS normalisation from specified sigma8 = " <<  cosmo_param_["sigma_8"] << std::endl;
         }else{
             // WARNING: we do explicit back-scaling here, which is notably different from monofonIC
             cosmo_param_.set("pnorm", Dplus_start_*Dplus_start_/Dplus_target_/Dplus_target_);
-            auto sigma8 = this->compute_sigma8()*Dplus_start_/Dplus_target_;
-            music::ilog << "Measured sigma_8 for given PS normalisation is " <<  sigma8 << std::endl;
+            // compute_sigma8 integrates the z=0 spectrum (delta_matter0), so this is sigma_8 at z=0
+            auto sigma8 = this->compute_sigma8();
+            music::ilog << "Measured sigma_8 for given PS normalisation is " <<  sigma8 << " (at z=0; "
+                        << sigma8 * Dplus_start_ << " at zstart)" << std::endl;
         }
         cosmo_param_.set("sqrtpnorm", std::sqrt(cosmo_param_["pnorm"]));
 
@@ -422,6 +437,11 @@ public:
         real_t sigma0, kmin, kmax;
         kmax = transfer_function_->get_kmax();
         kmin = transfer_function_->get_kmin();
+
+        // the window function of 8 Mpc/h needs the spectrum to about k = 10 h/Mpc for an accurate integral
+        if (kmax < 10.0)
+            music::wlog << "Transfer function only extends to k_max = " << kmax << " h/Mpc; the sigma_8 integral is truncated"
+                        << " there and the normalisation may be inaccurate." << std::endl;
 
         if (!transfer_function_->tf_has_total0())
             sigma0 = 4.0 * M_PI * integrate(&dSigma8, static_cast<double>(kmin), static_cast<double>(kmax), this);

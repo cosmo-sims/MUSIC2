@@ -95,6 +95,8 @@ do_ckrk5trialstep:
       std::cerr << "stepsize underflow in rkqs" << std::endl;
       abort();
     }
+    // the rejected trial step has modified ytemp: restart from y
+    ytemp = y;
     goto do_ckrk5trialstep;
   }
   else

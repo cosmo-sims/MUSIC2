@@ -59,9 +59,10 @@ private:
       m_kmax = -1e30;
       std::ofstream ofs("dump_transfer.txt");
 
-      while (!ifs.eof()) {
-        getline(ifs, line);
-        if (ifs.eof()) break;
+      // read until the stream is exhausted (keeps a last row without trailing newline)
+      while (std::getline(ifs, line)) {
+        // skip blank lines
+        if (line.find_first_not_of(" \t\r") == std::string::npos) continue;
 
         // OH: ignore line if it has a comment:
         if (line.find("#") != std::string::npos) continue;
@@ -320,10 +321,11 @@ public:
     }
   }
 
-  inline double get_kmin(void) const { return pow(10.0, m_tab_k[1]); }
+  // full tabulated range (used for the sigma_8 integral and the power spectrum outputs)
+  inline double get_kmin(void) const { return pow(10.0, m_tab_k[0]); }
 
   inline double get_kmax(void) const {
-    return pow(10.0, m_tab_k[m_tab_k.size() - 2]);
+    return pow(10.0, m_tab_k[m_tab_k.size() - 1]);
   }
 };
 

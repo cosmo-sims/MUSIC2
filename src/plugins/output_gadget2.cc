@@ -15,6 +15,7 @@
 #include "output.hh"
 #include "mg_interp.hh"
 #include "mesh.hh"
+#include "gadget_io_util.hh"
 
 const int empty_fill_bytes = 56;
 
@@ -467,7 +468,7 @@ protected:
 			ofs_.write((char *)&blksize, sizeof(int));
 
 			//... particle positions ..................................................
-			blksize = 3ul * np_this_file * sizeof(T_store);
+			blksize = gadget_io::record_marker(3ul * np_this_file * sizeof(T_store), "position");
 			ofs_.write((char *)&blksize, sizeof(int));
 
 			if (bbaryons && np_per_file[ifile][0] > 0ul)
@@ -487,9 +488,9 @@ protected:
 
 					for (size_t i = 0; i < n2read; ++i)
 					{
-						adata3.push_back(fmod(tmp1[i] + header_.BoxSize, header_.BoxSize));
-						adata3.push_back(fmod(tmp2[i] + header_.BoxSize, header_.BoxSize));
-						adata3.push_back(fmod(tmp3[i] + header_.BoxSize, header_.BoxSize));
+						adata3.push_back(gadget_io::wrap_position<T_store>(tmp1[i], header_.BoxSize));
+						adata3.push_back(gadget_io::wrap_position<T_store>(tmp2[i], header_.BoxSize));
+						adata3.push_back(gadget_io::wrap_position<T_store>(tmp3[i], header_.BoxSize));
 					}
 					ofs_.write(reinterpret_cast<char *>(&adata3[0]), 3 * n2read * sizeof(T_store));
 
@@ -517,9 +518,9 @@ protected:
 
 				for (size_t i = 0; i < n2read; ++i)
 				{
-					adata3.push_back(fmod(tmp1[i] + header_.BoxSize, header_.BoxSize));
-					adata3.push_back(fmod(tmp2[i] + header_.BoxSize, header_.BoxSize));
-					adata3.push_back(fmod(tmp3[i] + header_.BoxSize, header_.BoxSize));
+					adata3.push_back(gadget_io::wrap_position<T_store>(tmp1[i], header_.BoxSize));
+					adata3.push_back(gadget_io::wrap_position<T_store>(tmp2[i], header_.BoxSize));
+					adata3.push_back(gadget_io::wrap_position<T_store>(tmp3[i], header_.BoxSize));
 				}
 				ofs_.write(reinterpret_cast<char *>(&adata3[0]), 3 * n2read * sizeof(T_store));
 
@@ -534,7 +535,7 @@ protected:
 			iffs3.close();
 
 			//... particle velocities ..................................................
-			blksize = 3ul * np_this_file * sizeof(T_store);
+			blksize = gadget_io::record_marker(3ul * np_this_file * sizeof(T_store), "velocity");
 			ofs_.write(reinterpret_cast<char *>(&blksize), sizeof(int));
 
 			if (bbaryons && np_per_file[ifile][0] > 0ul)
@@ -612,10 +613,7 @@ protected:
 
 			npleft = np_this_file;
 			n2read = std::min(curr_block_buf_size, npleft);
-			blksize = sizeof(unsigned) * np_this_file;
-
-			if (bneed_long_ids)
-				blksize = sizeof(size_t) * np_this_file;
+			blksize = gadget_io::record_marker((bneed_long_ids ? sizeof(size_t) : sizeof(unsigned)) * np_this_file, "ID");
 
 			//... generate contiguous IDs and store in file ..
 			ofs_.write(reinterpret_cast<char *>(&blksize), sizeof(int));
@@ -642,14 +640,16 @@ protected:
 			std::vector<size_t>().swap(long_ids);
 
 			//... particle masses .......................................................
-			if (bmorethan2bnd_) // bmultimass_ && bmorethan2bnd_ && nc_per_file[ifile] > 0ul)
+			//... only written if this file contains coarse particles with individual masses;
+			//... an empty mass block would be read by GADGET as the next block
+			if (bmorethan2bnd_ && np_per_file[ifile][bndparticletype_] > 0ul)
 			{
-				unsigned npcoarse = np_per_file[ifile][bndparticletype_]; // nc_per_file[ifile];//header_.npart[5];
+				size_t npcoarse = np_per_file[ifile][bndparticletype_]; // nc_per_file[ifile];//header_.npart[5];
 				iffs1.open(fnm, np_per_type_[bndparticletype_], wrote_coarse * sizeof(T_store));
 
 				npleft = npcoarse;
 				n2read = std::min(curr_block_buf_size, npleft);
-				blksize = npcoarse * sizeof(T_store);
+				blksize = gadget_io::record_marker(npcoarse * sizeof(T_store), "mass");
 
 				ofs_.write(reinterpret_cast<char *>(&blksize), sizeof(int));
 				while (n2read > 0ul)
@@ -673,7 +673,7 @@ protected:
 
 				const double astart = 1. / (1. + header_.redshift);
 				const double npol = (fabs(1.0 - gamma_) > 1e-7) ? 1.0 / (gamma_ - 1.) : 1.0;
-				const double unitv = 1e5;
+				const double unitv = 1e5 * unit_vel_chosen_; // velocity unit in cm/s
 				const double h2 = header_.HubbleParam * header_.HubbleParam; //*0.0001;
 				const double adec = 1.0 / (160. * pow(omegab_ * h2 / 0.022, 2.0 / 5.0));
 				const double Tcmb0 = 2.726;
@@ -683,7 +683,7 @@ protected:
 
 				npleft = np_per_file[ifile][0];
 				n2read = std::min(curr_block_buf_size, npleft);
-				blksize = sizeof(T_store) * np_per_file[ifile][0]; //*npgas
+				blksize = gadget_io::record_marker(sizeof(T_store) * np_per_file[ifile][0], "internal energy"); //*npgas
 
 				ofs_.write(reinterpret_cast<char *>(&blksize), sizeof(int));
 				while (n2read > 0ul)
@@ -709,7 +709,7 @@ protected:
 
 			wrote_gas += np_per_file[ifile][0];
 			wrote_dm += np_this_file - np_per_file[ifile][0];
-			wrote_coarse += np_per_file[ifile][5];
+			wrote_coarse += np_per_file[ifile][bndparticletype_];
 		}
 
 		delete[] tmp1;
@@ -820,6 +820,11 @@ public:
 		npartmax_ = 1 << 30;
 
 		nfiles_ = cf.get_value_safe<unsigned>("output", "gadget_num_files", 1);
+		if (nfiles_ < 1)
+		{
+			music::elog.Print("Gadget: 'gadget_num_files' must be at least 1 (got %u).", nfiles_);
+			throw std::runtime_error("Gadget output plugin: gadget_num_files must be at least 1");
+		}
 
 		blongids_ = cf.get_value_safe<bool>("output", "gadget_longids", false);
 
@@ -940,10 +945,11 @@ public:
 		{
 			bndparticletype_ = cf.get_value_safe<unsigned>("output", "gadget_coarsetype", 5);
 
-			if (bndparticletype_ == 0 || // bndparticletype_ == 1 || bndparticletype_ == 4 ||
+			// type 0 is gas and type 1 holds the high-resolution particles
+			if (bndparticletype_ == 0 || bndparticletype_ == 1 || // bndparticletype_ == 4 ||
 					bndparticletype_ > 5)
 			{
-				music::elog.Print("Coarse particles cannot be of Gadget particle type %d in output plugin.", bndparticletype_);
+				music::elog.Print("Coarse particles cannot be of Gadget particle type %d in output plugin (allowed: 2, 3, 4, 5).", bndparticletype_);
 				throw std::runtime_error("Specified illegal Gadget particle type for coarse particles");
 			}
 		}
@@ -1198,7 +1204,7 @@ public:
 		if (nwritten != npart)
 			throw std::runtime_error("Internal consistency error while writing temporary file for velocities");
 
-		ofs_temp.write((char *)&blksize, sizeof(int));
+		ofs_temp.write((char *)&blksize, sizeof(size_t));
 
 		if (ofs_temp.bad())
 			throw std::runtime_error("I/O error while writing temporary file for velocities");
@@ -1277,7 +1283,7 @@ public:
 		if (nwritten != npart)
 			throw std::runtime_error("Internal consistency error while writing temporary file for gas velocities");
 
-		ofs_temp.write((char *)&blksize, sizeof(int));
+		ofs_temp.write((char *)&blksize, sizeof(size_t));
 
 		if (ofs_temp.bad())
 			throw std::runtime_error("I/O error while writing temporary file for gas velocities");

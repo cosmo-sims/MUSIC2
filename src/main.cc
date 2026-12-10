@@ -38,6 +38,14 @@ extern "C"
 #include <exception>
 #include <cfenv>
 
+#if defined(_OPENMP)
+#include <omp.h>
+#endif
+
+#ifdef HAVE_HDF5
+#include "plugins/HDF_IO.hh"
+#endif
+
 #include <general.hh>
 #include <defaults.hh>
 #include <output.hh>
@@ -173,9 +181,11 @@ void modify_grid_for_TF(const refinement_hierarchy &rh_full, refinement_hierarch
 
 void print_hierarchy_stats(config_file &cf, const refinement_hierarchy &rh)
 {
-	double omegam = cf.get_value<double>("cosmology", "Omega_m");
-	double omegab = cf.get_value<double>("cosmology", "Omega_b");
-	bool bbaryons = cf.get_value<bool>("setup", "baryons");
+	// the masses need the cosmology, which white-noise-only runs do not have
+	const bool bmasses = cf.contains_key("cosmology", "Omega_m");
+	double omegam = bmasses ? cf.get_value<double>("cosmology", "Omega_m") : 0.0;
+	double omegab = bmasses ? cf.get_value<double>("cosmology", "Omega_b") : 0.0;
+	bool bbaryons = cf.get_value_safe<bool>("setup", "baryons", false);
 	double boxlength = cf.get_value<double>("setup", "boxlength");
 
 	unsigned levelmin = rh.levelmin();
@@ -219,10 +229,13 @@ void print_hierarchy_stats(config_file &cf, const refinement_hierarchy &rh)
 			else
 				music::ilog << "                   extent =  " << dx * rfac * 1.e6 * rh.size(ilevel, 0) << " x " << dx * rfac * 1.e6 * rh.size(ilevel, 1) << " x " << dx * rfac * 1.e6 * rh.size(ilevel, 2) << " h-3 pc**3\n";
 
-			music::ilog << "                 mtotgrid =  " << mtotgrid << " h-1 M_o\n";
-			music::ilog << "            particle mass =  " << cmass * rfac3 << " h-1 M_o\n";
-			if (bbaryons)
-				music::ilog << "         baryon mass/cell =  " << bmass * rfac3 << " h-1 M_o\n";
+			if (bmasses)
+			{
+				music::ilog << "                 mtotgrid =  " << mtotgrid << " h-1 M_o\n";
+				music::ilog << "            particle mass =  " << cmass * rfac3 << " h-1 M_o\n";
+				if (bbaryons)
+					music::ilog << "         baryon mass/cell =  " << bmass * rfac3 << " h-1 M_o\n";
+			}
 			if (dx * rfac > 0.1)
 				music::ilog << "                       dx =  " << dx * rfac << " h-1 Mpc\n";
 			else if (dx * rfac > 1e-4)
@@ -366,6 +379,147 @@ void output_system_info()
 
 region_generator_plugin *the_region_generator;
 
+//! Generate only the white noise on all levels and write it to an HDF5 file, skipping cosmology, convolutions and IC output.
+//! Dataset level_LLL holds the noise of level LLL including its padding; level_LLL_offset is the position of its first cell
+//! in cells of that level, level_LLL_padding the padding per side, and domain_shift the shift of the domain (levelmin cells).
+int run_white_noise_only(config_file &cf)
+{
+#ifdef HAVE_HDF5
+	const std::string fname = cf.get_value_safe<std::string>("output", "WhiteNoiseFile", "white_noise.hdf5");
+
+	//... a write that did not succeed stops the run with an error instead of reporting success
+	auto check_dataset = [&fname](const std::string &name, const std::vector<hsize_t> &dims)
+	{
+		bool ok = false;
+		hid_t file = H5Fopen(fname.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+		if (file >= 0)
+		{
+			hid_t dset = H5Dopen2(file, name.c_str(), H5P_DEFAULT);
+			if (dset >= 0)
+			{
+				hid_t space = H5Dget_space(dset);
+				std::vector<hsize_t> d(dims.size(), 0);
+				ok = (H5Sget_simple_extent_ndims(space) == int(dims.size()));
+				if (ok)
+					H5Sget_simple_extent_dims(space, d.data(), nullptr);
+				ok = ok && (d == dims);
+				H5Sclose(space);
+				H5Dclose(dset);
+			}
+			H5Fclose(file);
+		}
+		if (!ok)
+			throw std::runtime_error("could not write dataset '" + name + "' to '" + fname + "'");
+	};
+
+	music::ilog << "===============================================================================" << std::endl;
+	music::ilog << "   WHITE-NOISE-ONLY MODE\n";
+	music::ilog << "-------------------------------------------------------------------------------" << std::endl;
+	music::ilog << "Only the white noise is generated; cosmology, convolutions and IC output are skipped." << std::endl;
+	music::ilog << std::setw(32) << std::left << "Output file" << " : " << fname << std::endl;
+
+	the_region_generator = select_region_generator_plugin(cf);
+	noise_generator rand(cf);
+
+	refinement_hierarchy rh_Poisson(cf);
+	store_grid_structure(cf, rh_Poisson);
+	print_hierarchy_stats(cf, rh_Poisson);
+	refinement_hierarchy rh_TF(rh_Poisson);
+	modify_grid_for_TF(rh_Poisson, rh_TF, cf);
+	rand.initialize_for_grid_structure(rh_TF);
+
+	try
+	{
+	hid_t file = H5Fcreate(fname.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+	if (file < 0)
+		throw std::runtime_error("could not create file '" + fname + "'");
+	H5Fclose(file);
+
+	const std::vector<int> shift{rh_TF.get_shift(0), rh_TF.get_shift(1), rh_TF.get_shift(2)};
+	HDFWriteDataset(fname, "domain_shift", shift);
+	check_dataset("domain_shift", {3});
+
+	const unsigned levelmin = rh_TF.levelmin(), levelmax = rh_TF.levelmax();
+	for (unsigned ilevel = levelmin; ilevel <= levelmax; ++ilevel)
+	{
+		double wtime = get_wtime();
+		DensityGrid<real_t> *grid(nullptr);
+		if (ilevel == levelmin)
+		{
+			const unsigned nbase = 1 << levelmin;
+			grid = new DensityGrid<real_t>(nbase, nbase, nbase);
+		}
+		else if (rh_TF.get_margin() > 0)
+		{
+			grid = new PaddedDensitySubGrid<real_t>(rh_TF.offset(ilevel, 0), rh_TF.offset(ilevel, 1), rh_TF.offset(ilevel, 2),
+																							rh_TF.size(ilevel, 0), rh_TF.size(ilevel, 1), rh_TF.size(ilevel, 2),
+																							rh_TF.get_margin(), rh_TF.get_margin(), rh_TF.get_margin());
+		}
+		else
+		{
+			grid = new PaddedDensitySubGrid<real_t>(rh_TF.offset(ilevel, 0), rh_TF.offset(ilevel, 1), rh_TF.offset(ilevel, 2),
+																							rh_TF.size(ilevel, 0), rh_TF.size(ilevel, 1), rh_TF.size(ilevel, 2));
+		}
+
+		music::ilog << "Generating white noise on level " << ilevel << " (" << grid->nx_ << " x " << grid->ny_ << " x " << grid->nz_ << " cells)..." << std::endl;
+		rand.load(*grid, ilevel);
+
+		//... copy the field without the FFT padding and compute its mean and variance
+		const size_t nx = grid->nx_, ny = grid->ny_, nz = grid->nz_;
+		std::vector<real_t> data(nx * ny * nz);
+		double sum = 0.0, sum2 = 0.0;
+#pragma omp parallel for reduction(+ : sum, sum2)
+		for (size_t i = 0; i < nx; ++i)
+			for (size_t j = 0; j < ny; ++j)
+				for (size_t k = 0; k < nz; ++k)
+				{
+					const real_t w = (*grid)(i, j, k);
+					data[(i * ny + j) * nz + k] = w;
+					sum += w;
+					sum2 += w * w;
+				}
+		const double ncells = double(nx) * double(ny) * double(nz), mean = sum / ncells;
+
+		//... the grid holds the patch with its padding: the first stored cell lies 'padding' cells before the patch
+		std::vector<int> padding(3), offset(3);
+		for (int d = 0; d < 3; ++d)
+		{
+			padding[d] = int(grid->nv_[d] - rh_TF.size(ilevel, d)) / 2;
+			offset[d] = rh_TF.offset_abs(ilevel, d) - padding[d];
+		}
+
+		char name[64];
+		snprintf(name, 64, "level_%03u", ilevel);
+		unsigned nd[3] = {unsigned(nx), unsigned(ny), unsigned(nz)};
+		HDFWriteDataset3D(fname, name, nd, data);
+		check_dataset(name, {nx, ny, nz});
+		snprintf(name, 64, "level_%03u_offset", ilevel);
+		HDFWriteDataset(fname, name, offset);
+		check_dataset(name, {3});
+		snprintf(name, 64, "level_%03u_padding", ilevel);
+		HDFWriteDataset(fname, name, padding);
+		check_dataset(name, {3});
+
+		music::ilog << "   mean = " << mean << ", variance = " << sum2 / ncells - mean * mean
+								<< ", took " << get_wtime() - wtime << " s" << std::endl;
+		delete grid;
+	}
+
+	music::ilog << "===============================================================================" << std::endl;
+	music::ilog << " - Wrote white noise for levels " << levelmin << " to " << levelmax << " to \'" << fname << "\'" << std::endl;
+	}
+	catch (std::runtime_error &excp)
+	{
+		music::elog << "WhiteNoiseOnly: " << excp.what() << std::endl;
+		return 1;
+	}
+	return 0;
+#else
+	music::elog << "WhiteNoiseOnly requires HDF5 support." << std::endl;
+	return 1;
+#endif
+}
+
 int main(int argc, const char *argv[])
 {
 	const unsigned nbnd = 4;
@@ -425,6 +579,11 @@ int main(int argc, const char *argv[])
 	CONFIG::FFTW_threads_ok = FFTW_API(init_threads)();
 	CONFIG::num_threads = cf.get_value_safe<unsigned>("execution", "NumThreads",std::thread::hardware_concurrency());
 
+	// use NumThreads for OpenMP
+#if defined(_OPENMP)
+	omp_set_num_threads(CONFIG::num_threads);
+#endif
+
 	music::ilog << "-------------------------------------------------------------------------------" << std::endl;
 	output_system_info();
 	music::ilog << "-------------------------------------------------------------------------------" << std::endl;
@@ -451,6 +610,18 @@ int main(int argc, const char *argv[])
 		cf.insert_value("setup", "levelmin_TF", cf.get_value<std::string>("setup", "levelmin"));
 	}
 
+
+	//------------------------------------------------------------------------------
+	//... white-noise-only mode: generate and write the white noise, then stop
+	//------------------------------------------------------------------------------
+	if (cf.get_value_safe<bool>("setup", "WhiteNoiseOnly", false))
+	{
+		int status = run_white_noise_only(cf);
+		if (CONFIG::FFTW_threads_ok)
+			FFTW_API(cleanup_threads)();
+		music::ilog << " - Done!" << std::endl << std::endl;
+		return status;
+	}
 
 	//------------------------------------------------------------------------------
 	//... initialize cosmology

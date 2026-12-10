@@ -177,7 +177,7 @@ public:
 /**************************************************************************************/
 
 template< typename T >
-void poisson_hybrid( T& f, int idir, int order, bool periodic, bool deconvolve_cic );
+void poisson_hybrid( T& f, int idir, int grad_order, int laplace_order, bool periodic, bool deconvolve_cic );
 
 
 #endif // __POISSON_HH

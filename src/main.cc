@@ -758,7 +758,9 @@ int main(int argc, const char *argv[])
 	else
 		poisson_solver_name = std::string("mg_poisson");
 
-	unsigned grad_order = cf.get_value_safe<unsigned>("poisson", "grad_order", 4);
+	//... finite-difference orders, defaults as in the multigrid plugin; the hybrid correction must use the same operators
+	unsigned grad_order = cf.get_value_safe<unsigned>("poisson", "grad_order", 6);
+	unsigned laplace_order = cf.get_value_safe<unsigned>("poisson", "laplace_order", 6);
 
 	//... switch off if using kspace anyway
 	// bdefd &= !kspace;
@@ -824,7 +826,7 @@ int main(int argc, const char *argv[])
 					{
 						data_forIO.zero();
 						*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
-						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
+						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order, laplace_order,
 													 data_forIO.levelmin() == data_forIO.levelmax(), decic_DM);
 						*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
 						the_poisson_solver->gradient_add(icoord, u, data_forIO);
@@ -884,7 +886,7 @@ int main(int argc, const char *argv[])
 						{
 							data_forIO.zero();
 							*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
-							poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
+							poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order, laplace_order,
 														 data_forIO.levelmin() == data_forIO.levelmax(), decic_baryons);
 							*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
 							the_poisson_solver->gradient_add(icoord, u, data_forIO);
@@ -949,7 +951,7 @@ int main(int argc, const char *argv[])
 					{
 						data_forIO.zero();
 						*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
-						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
+						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order, laplace_order,
 													 data_forIO.levelmin() == data_forIO.levelmax(), decic_baryons);
 						*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
 						the_poisson_solver->gradient_add(icoord, u, data_forIO);
@@ -1020,7 +1022,7 @@ int main(int argc, const char *argv[])
 					{
 						data_forIO.zero();
 						*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
-						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
+						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order, laplace_order,
 													 data_forIO.levelmin() == data_forIO.levelmax(), decic_DM);
 						*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
 						the_poisson_solver->gradient_add(icoord, u, data_forIO);
@@ -1078,7 +1080,7 @@ int main(int argc, const char *argv[])
 					{
 						data_forIO.zero();
 						*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
-						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
+						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order, laplace_order,
 													 data_forIO.levelmin() == data_forIO.levelmax(), decic_baryons);
 						*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
 						the_poisson_solver->gradient_add(icoord, u, data_forIO);
@@ -1196,7 +1198,7 @@ int main(int argc, const char *argv[])
 				{
 					data_forIO.zero();
 					*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
-					poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
+					poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order, laplace_order,
 												 data_forIO.levelmin() == data_forIO.levelmax(), decic_DM);
 					*data_forIO.get_grid(data_forIO.levelmax()) /= (1 << f.levelmax());
 					the_poisson_solver->gradient_add(icoord, u1, data_forIO);
@@ -1293,7 +1295,7 @@ int main(int argc, const char *argv[])
 					{
 						data_forIO.zero();
 						*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
-						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
+						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order, laplace_order,
 													 data_forIO.levelmin() == data_forIO.levelmax(), decic_baryons);
 						*data_forIO.get_grid(data_forIO.levelmax()) /= (1 << f.levelmax());
 						the_poisson_solver->gradient_add(icoord, u1, data_forIO);
@@ -1408,7 +1410,7 @@ int main(int argc, const char *argv[])
 				{
 					data_forIO.zero();
 					*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
-					poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
+					poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order, laplace_order,
 												 data_forIO.levelmin() == data_forIO.levelmax(), decic_DM);
 					*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
 					the_poisson_solver->gradient_add(icoord, u1, data_forIO);
@@ -1528,7 +1530,7 @@ int main(int argc, const char *argv[])
 					{
 						data_forIO.zero();
 						*data_forIO.get_grid(data_forIO.levelmax()) = *f.get_grid(f.levelmax());
-						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order,
+						poisson_hybrid(*data_forIO.get_grid(data_forIO.levelmax()), icoord, grad_order, laplace_order,
 													 data_forIO.levelmin() == data_forIO.levelmax(), decic_baryons);
 						*data_forIO.get_grid(data_forIO.levelmax()) /= 1 << f.levelmax();
 						the_poisson_solver->gradient_add(icoord, u1, data_forIO);

@@ -677,119 +677,47 @@ real_t fft_poisson_plugin::gradient(int dir, grid_hierarchy &u, grid_hierarchy &
 /**************************************************************************************/
 /**************************************************************************************/
 
+//... Fourier symbols of the finite-difference operators along one axis, k in units of 1/h:
+//... the gradient of order p is i*fd_grad<p>(k), the Laplacian is -sum over axes of fd_neg_laplace<p>(k)
 template <int order>
+inline real_t fd_grad(real_t k);
+template <>
+inline real_t fd_grad<2>(real_t k) { return std::sin(k); }
+template <>
+inline real_t fd_grad<4>(real_t k) { return (8.0 * std::sin(k) - std::sin(2.0 * k)) / 6.0; }
+template <>
+inline real_t fd_grad<6>(real_t k) { return (45.0 * std::sin(k) - 9.0 * std::sin(2.0 * k) + std::sin(3.0 * k)) / 30.0; }
+
+template <int order>
+inline real_t fd_neg_laplace(real_t k);
+template <>
+inline real_t fd_neg_laplace<2>(real_t k) { return 2.0 * (1.0 - std::cos(k)); }
+template <>
+inline real_t fd_neg_laplace<4>(real_t k) { return (15.0 - 16.0 * std::cos(k) + std::cos(2.0 * k)) / 6.0; }
+template <>
+inline real_t fd_neg_laplace<6>(real_t k) { return (245.0 - 270.0 * std::cos(k) + 27.0 * std::cos(2.0 * k) - 2.0 * std::cos(3.0 * k)) / 90.0; }
+
+//... spectral minus finite-difference displacement (up to the factor i*h): the multigrid potential solves the
+//... Laplacian of order lorder and is differentiated with the gradient of order gorder, both must match here
+template <int gorder, int lorder>
 real_t poisson_hybrid_kernel(int idir, int i, int j, int k, int n)
 {
-	return 1.0;
-}
-
-template <>
-inline real_t poisson_hybrid_kernel<2>(int idir, int i, int j, int k, int n)
-{
 	if (i == 0 && j == 0 && k == 0)
 		return 0.0;
 
-	real_t
+	const real_t
 			ki(M_PI * (real_t)i / (real_t)n),
 			kj(M_PI * (real_t)j / (real_t)n),
 			kk(M_PI * (real_t)k / (real_t)n),
-			kr(sqrt(ki * ki + kj * kj + kk * kk));
+			kr2(ki * ki + kj * kj + kk * kk),
+			kd((idir == 0) ? ki : ((idir == 1) ? kj : kk));
 
-	real_t grad = 1.0, laplace = 1.0;
+	const real_t laplace = fd_neg_laplace<lorder>(ki) + fd_neg_laplace<lorder>(kj) + fd_neg_laplace<lorder>(kk);
 
-	if (idir == 0)
-		grad = std::sin(ki);
-	else if (idir == 1)
-		grad = std::sin(kj);
-	else
-		grad = std::sin(kk);
-
-	laplace = 2.0 * ((-std::cos(ki) + 1.0) + (-std::cos(kj) + 1.0) + (-std::cos(kk) + 1.0));
-
-	real_t kgrad = 1.0;
-	if (idir == 0)
-		kgrad = ki;
-	else if (idir == 1)
-		kgrad = kj;
-	else if (idir == 2)
-		kgrad = kk;
-
-	return kgrad / kr / kr - grad / laplace;
+	return kd / kr2 - fd_grad<gorder>(kd) / laplace;
 }
 
-template <>
-inline real_t poisson_hybrid_kernel<4>(int idir, int i, int j, int k, int n)
-{
-
-	if (i == 0 && j == 0 && k == 0)
-		return 0.0;
-
-	real_t
-			ki(M_PI * (real_t)i / (real_t)n),
-			kj(M_PI * (real_t)j / (real_t)n),
-			kk(M_PI * (real_t)k / (real_t)n),
-			kr(sqrt(ki * ki + kj * kj + kk * kk));
-
-	real_t grad = 1.0, laplace = 1.0;
-
-	if (idir == 0)
-		grad = 0.166666666667 * (-std::sin(2. * ki) + 8. * std::sin(ki));
-	else if (idir == 1)
-		grad = 0.166666666667 * (-std::sin(2. * kj) + 8. * std::sin(kj));
-	else if (idir == 2)
-		grad = 0.166666666667 * (-std::sin(2. * kk) + 8. * std::sin(kk));
-
-	laplace = 0.1666666667 * ((std::cos(2 * ki) - 16. * std::cos(ki) + 15.) + (std::cos(2 * kj) - 16. * std::cos(kj) + 15.) + (std::cos(2 * kk) - 16. * std::cos(kk) + 15.));
-
-	real_t kgrad = 1.0;
-	if (idir == 0)
-		kgrad = ki;
-	else if (idir == 1)
-		kgrad = kj;
-	else if (idir == 2)
-		kgrad = kk;
-
-	return kgrad / kr / kr - grad / laplace;
-}
-
-template <>
-inline real_t poisson_hybrid_kernel<6>(int idir, int i, int j, int k, int n)
-{
-	real_t
-			ki(M_PI * (real_t)i / (real_t)n),
-			kj(M_PI * (real_t)j / (real_t)n),
-			kk(M_PI * (real_t)k / (real_t)n),
-			kr(sqrt(ki * ki + kj * kj + kk * kk));
-
-	if (i == 0 && j == 0 && k == 0)
-		return 0.0;
-
-	real_t grad = 1.0, laplace = 1.0;
-
-	if (idir == 0)
-		grad = 0.0333333333333 * (std::sin(3. * ki) - 9. * std::sin(2. * ki) + 45. * std::sin(ki));
-	else if (idir == 1)
-		grad = 0.0333333333333 * (std::sin(3. * kj) - 9. * std::sin(2. * kj) + 45. * std::sin(kj));
-	else if (idir == 2)
-		grad = 0.0333333333333 * (std::sin(3. * kk) - 9. * std::sin(2. * kk) + 45. * std::sin(kk));
-
-	laplace = 0.01111111111111 * ((-2. * std::cos(3.0 * ki) + 27. * std::cos(2. * ki) - 270. * std::cos(ki) + 245.) + (-2. * std::cos(3.0 * kj) + 27. * std::cos(2. * kj) - 270. * std::cos(kj) + 245.) + (-2. * std::cos(3.0 * kk) + 27. * std::cos(2. * kk) - 270. * std::cos(kk) + 245.));
-
-	real_t kgrad = 1.0;
-	if (idir == 0)
-		kgrad = ki;
-	else if (idir == 1)
-		kgrad = kj;
-	else if (idir == 2)
-		kgrad = kk;
-
-	//	if( i*i+j*j+k*k >= n*n )
-	//		kgrad = 0.0;
-
-	return kgrad / kr / kr - grad / laplace;
-}
-
-template <int order>
+template <int gorder, int lorder>
 void do_poisson_hybrid(real_t *data, int idir, int nxp, int nyp, int nzp, bool periodic, bool deconvolve_cic)
 {
 	real_t fftnorm = 1.0 / ((real_t)nxp * (real_t)nyp * (real_t)nzp);
@@ -819,7 +747,7 @@ void do_poisson_hybrid(real_t *data, int idir, int nxp, int nyp, int nzp, bool p
 					kj -= nyp;
 
 				//... apply hybrid correction
-				real_t dk = poisson_hybrid_kernel<order>(idir, ki, kj, k, nxp / 2);
+				real_t dk = poisson_hybrid_kernel<gorder, lorder>(idir, ki, kj, k, nxp / 2);
 
 				real_t re = RE(cdata[ii]), im = IM(cdata[ii]);
 
@@ -858,7 +786,7 @@ void do_poisson_hybrid(real_t *data, int idir, int nxp, int nyp, int nzp, bool p
 }
 
 template <typename T>
-void poisson_hybrid(T &f, int idir, int order, bool periodic, bool deconvolve_cic)
+void poisson_hybrid(T &f, int idir, int grad_order, int laplace_order, bool periodic, bool deconvolve_cic)
 
 {
 	int nx = f.size(0), ny = f.size(1), nz = f.size(2), nxp, nyp, nzp;
@@ -909,21 +837,23 @@ void poisson_hybrid(T &f, int idir, int order, bool periodic, bool deconvolve_ci
 				data[idx] = f(i, j, k);
 			}
 
-	switch (order)
+	//... dispatch on (gradient order, Laplacian order)
+	const int key = 10 * grad_order + laplace_order;
+	switch (key)
 	{
-	case 2:
-		do_poisson_hybrid<2>(data, idir, nxp, nyp, nzp, periodic, deconvolve_cic);
-		break;
-	case 4:
-		do_poisson_hybrid<4>(data, idir, nxp, nyp, nzp, periodic, deconvolve_cic);
-		break;
-	case 6:
-		do_poisson_hybrid<6>(data, idir, nxp, nyp, nzp, periodic, deconvolve_cic);
-		break;
+	case 22: do_poisson_hybrid<2, 2>(data, idir, nxp, nyp, nzp, periodic, deconvolve_cic); break;
+	case 24: do_poisson_hybrid<2, 4>(data, idir, nxp, nyp, nzp, periodic, deconvolve_cic); break;
+	case 26: do_poisson_hybrid<2, 6>(data, idir, nxp, nyp, nzp, periodic, deconvolve_cic); break;
+	case 42: do_poisson_hybrid<4, 2>(data, idir, nxp, nyp, nzp, periodic, deconvolve_cic); break;
+	case 44: do_poisson_hybrid<4, 4>(data, idir, nxp, nyp, nzp, periodic, deconvolve_cic); break;
+	case 46: do_poisson_hybrid<4, 6>(data, idir, nxp, nyp, nzp, periodic, deconvolve_cic); break;
+	case 62: do_poisson_hybrid<6, 2>(data, idir, nxp, nyp, nzp, periodic, deconvolve_cic); break;
+	case 64: do_poisson_hybrid<6, 4>(data, idir, nxp, nyp, nzp, periodic, deconvolve_cic); break;
+	case 66: do_poisson_hybrid<6, 6>(data, idir, nxp, nyp, nzp, periodic, deconvolve_cic); break;
 	default:
-		std::cerr << " - ERROR: invalid operator order specified in deconvolution.";
-		music::elog.Print("Invalid operator order specified in deconvolution.");
-		break;
+		delete[] data;
+		music::elog.Print("Invalid operator orders for the hybrid Poisson correction: gradient %d, Laplacian %d.", grad_order, laplace_order);
+		throw std::runtime_error("Invalid operator order for the hybrid Poisson correction");
 	}
 
 	music::ulog.Print("Copying hybrid correction factor...");
@@ -945,8 +875,8 @@ void poisson_hybrid(T &f, int idir, int order, bool periodic, bool deconvolve_ci
 /**************************************************************************************/
 /**************************************************************************************/
 
-template void poisson_hybrid<MeshvarBnd<real_t>>(MeshvarBnd<real_t> &f, int idir, int order, bool periodic, bool deconvolve_cic);
-template void poisson_hybrid<MeshvarBnd<float>>(MeshvarBnd<float> &f, int idir, int order, bool periodic, bool deconvolve_cic);
+template void poisson_hybrid<MeshvarBnd<real_t>>(MeshvarBnd<real_t> &f, int idir, int grad_order, int laplace_order, bool periodic, bool deconvolve_cic);
+template void poisson_hybrid<MeshvarBnd<float>>(MeshvarBnd<float> &f, int idir, int grad_order, int laplace_order, bool periodic, bool deconvolve_cic);
 
 namespace
 {

@@ -164,7 +164,7 @@ public:
             // conditions should be added here
             {
                 do_extra_padding_ = false;
-                std::string output_plugin = cf.get_value<std::string>("output", "format");
+                std::string output_plugin = cf.get_value_safe<std::string>("output", "format", "");
                 if (output_plugin == std::string("grafic2"))
                     do_extra_padding_ = true;
                 padding_fine_ = 0.0;

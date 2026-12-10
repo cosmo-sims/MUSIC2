@@ -19,6 +19,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <vector>
 
 #include <mg_operators.hh>
 #include <mg_interp.hh>
@@ -511,7 +512,36 @@ double solver<S, I, O>::solve(GridHierarchy<real_t> &uh, double acc, double h, b
 
 	m_pu = &uh;
 
-	// err = compute_RMS_resid( *m_pu, *m_pf, fullverbose );
+	//... each V-cycle replaces the source under a patch by the restricted finer source, so the
+	//... top grid sees the restricted source. The top grid is periodic: remove its mean from all
+	//... levels, otherwise the residual stalls at that mean
+	for (int i = m_pf->levelmax(); i > (int)m_ilevelmin; --i)
+		m_gridop.restrict(*m_pf->get_grid(i), *m_pf->get_grid(i - 1));
+	{
+		const MeshvarBnd<real_t> &ftop = *m_pf->get_grid(m_ilevelmin);
+		const int nx = ftop.size(0), ny = ftop.size(1), nz = ftop.size(2);
+		std::vector<double> plane_sum(nx, 0.0); // summed per plane in fixed order, independent of the thread count
+		#pragma omp parallel for
+		for (int ix = 0; ix < nx; ++ix)
+			for (int iy = 0; iy < ny; ++iy)
+				for (int iz = 0; iz < nz; ++iz)
+					plane_sum[ix] += ftop(ix, iy, iz);
+		double mean = 0.0;
+		for (int ix = 0; ix < nx; ++ix)
+			mean += plane_sum[ix];
+		mean /= double(nx) * ny * nz;
+
+		for (unsigned ilevel = m_ilevelmin; ilevel <= m_pf->levelmax(); ++ilevel)
+		{
+			MeshvarBnd<real_t> &f = *m_pf->get_grid(ilevel);
+			#pragma omp parallel for collapse(3)
+			for (int ix = 0; ix < (int)f.size(0); ++ix)
+				for (int iy = 0; iy < (int)f.size(1); ++iy)
+					for (int iz = 0; iz < (int)f.size(2); ++iz)
+						f(ix, iy, iz) -= mean;
+		}
+		music::dlog.Print("[mg] removed mean %g of the restricted source on the top grid", mean);
+	}
 
 	//... iterate ...//
 	while (true)

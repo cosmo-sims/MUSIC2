@@ -1100,9 +1100,8 @@ public:
 	 * @param nx new x-extent in fine grid cells
 	 * @param ny new y-extent in fine grid cells
 	 * @param nz new z-extent in fine grid cells
-	 * @param enforce_coarse_mean enforces the average of 8 cells on a fine level to equal the coarse 
 	 */
-	void cut_patch(unsigned ilevel, unsigned xoff, unsigned yoff, unsigned zoff, unsigned nx, unsigned ny, unsigned nz, bool enforce_coarse_mean)
+	void cut_patch(unsigned ilevel, unsigned xoff, unsigned yoff, unsigned zoff, unsigned nx, unsigned ny, unsigned nz)
 	{
 		unsigned dx, dy, dz, dxtop, dytop, dztop;
 
@@ -1120,19 +1119,11 @@ public:
 		mnew->zero(); // only the interior is copied below, the boundary cells would stay uninitialised
 
 		//... copy data
-		[[maybe_unused]] double coarsesum = 0.0, finesum = 0.0;
-    [[maybe_unused]] size_t coarsecount = 0, finecount = 0;
-
-    //... copy data
-		#pragma omp parallel for reduction(+:finesum,finecount) collapse(3)
-    for( unsigned i=0; i<nx; ++i )
-      for( unsigned j=0; j<ny; ++j )
-				for( unsigned k=0; k<nz; ++k )
-				{
-					(*mnew)(i,j,k) = (*m_pgrids[ilevel])(i+dx,j+dy,k+dz);
-					finesum += (*mnew)(i,j,k);
-					finecount++;
-				}
+		#pragma omp parallel for collapse(3)
+		for (unsigned i = 0; i < nx; ++i)
+			for (unsigned j = 0; j < ny; ++j)
+				for (unsigned k = 0; k < nz; ++k)
+					(*mnew)(i, j, k) = (*m_pgrids[ilevel])(i + dx, j + dy, k + dz);
 
 		//... replace in hierarchy
 		delete m_pgrids[ilevel];
@@ -1150,66 +1141,53 @@ public:
 			m_pgrids[ilevel + 1]->offset(2) -= dz;
 		}
 
-		if( enforce_coarse_mean )
+		find_new_levelmin();
+	}
+
+	/*! make the mean of patch ilevel equal to the mean of the coarse cells it covers on level ilevel-1
+	 * @param ilevel refinement level of the patch
+	 * @param shift_fine if true the patch is shifted, otherwise the covered coarse cells are
+	 */
+	void match_patch_mean(unsigned ilevel, bool shift_fine)
+	{
+		MeshvarBnd<T> &fine = *m_pgrids[ilevel], &coarse = *m_pgrids[ilevel - 1];
+		const int nx = fine.size(0), ny = fine.size(1), nz = fine.size(2);
+		const int ox = fine.offset(0), oy = fine.offset(1), oz = fine.offset(2);
+
+		double finesum = 0.0, coarsesum = 0.0;
+
+		#pragma omp parallel for reduction(+ : finesum) collapse(3)
+		for (int i = 0; i < nx; ++i)
+			for (int j = 0; j < ny; ++j)
+				for (int k = 0; k < nz; ++k)
+					finesum += fine(i, j, k);
+
+		#pragma omp parallel for reduction(+ : coarsesum) collapse(3)
+		for (int i = 0; i < nx / 2; ++i)
+			for (int j = 0; j < ny / 2; ++j)
+				for (int k = 0; k < nz / 2; ++k)
+					coarsesum += coarse(i + ox, j + oy, k + oz);
+
+		const double dmean = coarsesum / (double(nx / 2) * (ny / 2) * (nz / 2)) - finesum / (double(nx) * ny * nz);
+
+		if (shift_fine)
 		{
-			//... enforce top mean density over same patch
-			if (ilevel > levelmin())
-			{
-				int ox = m_pgrids[ilevel]->offset(0);
-				int oy = m_pgrids[ilevel]->offset(1);
-				int oz = m_pgrids[ilevel]->offset(2);
-
-				#pragma omp parallel for reduction(+:coarsesum,coarsecount) collapse(3)
-				for (unsigned i = 0; i < nx / 2; ++i)
-					for (unsigned j = 0; j < ny / 2; ++j)
-						for (unsigned k = 0; k < nz / 2; ++k)
-						{
-							coarsesum += (*m_pgrids[ilevel - 1])(i + ox, j + oy, k + oz);
-							coarsecount++;
-						}
-
-				coarsesum /= (double)coarsecount;
-				finesum /= (double)finecount;
-
-				#pragma omp parallel for collapse(3)
-				for (unsigned i = 0; i < nx; ++i)
-					for (unsigned j = 0; j < ny; ++j)
-						for (unsigned k = 0; k < nz; ++k)
-							(*mnew)(i, j, k) += (coarsesum - finesum);
-
-				music::ilog.Print("  .level %d : corrected patch overlap mean value by %f", ilevel, coarsesum - finesum);
-			}
-		}else{
-			//... enforce fine mean density over same patch
-			if (ilevel > levelmin())
-			{
-				int ox = m_pgrids[ilevel]->offset(0);
-				int oy = m_pgrids[ilevel]->offset(1);
-				int oz = m_pgrids[ilevel]->offset(2);
-
-				#pragma omp parallel for reduction(+:coarsesum,coarsecount) collapse(3)
-				for (unsigned i = 0; i < nx / 2; ++i)
-					for (unsigned j = 0; j < ny / 2; ++j)
-						for (unsigned k = 0; k < nz / 2; ++k)
-						{
-							coarsesum += (*m_pgrids[ilevel - 1])(i + ox, j + oy, k + oz);
-							coarsecount++;
-						}
-
-				coarsesum /= (double)coarsecount;
-				finesum /= (double)finecount;
-
-				#pragma omp parallel for collapse(3)
-				for (unsigned i = 0; i < nx / 2; ++i)
-					for (unsigned j = 0; j < ny / 2; ++j)
-						for (unsigned k = 0; k < nz / 2; ++k)
-							(*m_pgrids[ilevel - 1])(i + ox, j + oy, k + oz) -= (coarsesum - finesum);
-
-				music::ilog.Print("  .level %d : corrected patch overlap mean value by %f", ilevel, coarsesum - finesum);
-			}
+			#pragma omp parallel for collapse(3)
+			for (int i = 0; i < nx; ++i)
+				for (int j = 0; j < ny; ++j)
+					for (int k = 0; k < nz; ++k)
+						fine(i, j, k) += dmean;
+		}
+		else
+		{
+			#pragma omp parallel for collapse(3)
+			for (int i = 0; i < nx / 2; ++i)
+				for (int j = 0; j < ny / 2; ++j)
+					for (int k = 0; k < nz / 2; ++k)
+						coarse(i + ox, j + oy, k + oz) -= dmean;
 		}
 
-		find_new_levelmin();
+		music::ilog.Print("  .level %d : corrected patch overlap mean value by %f", ilevel, dmean);
 	}
 
 	/*! determine level for which grid extends over entire domain */

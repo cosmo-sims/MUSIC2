@@ -540,16 +540,35 @@ void coarsen_density(const refinement_hierarchy &rh, GridHierarchy<real_t> &u, b
 			mg_straight().restrict(*(u.get_grid(i)), *(u.get_grid(i - 1)));
 	}
 
+	// patches that are cut get the mean of the coarse cells they cover, so that restricting the hierarchy
+	// does not change the top-grid mean (otherwise the periodic Poisson problem has no solution)
+	std::vector<bool> match_mean(rh.levelmax() + 1, false);
+
 	for (unsigned i = 1; i <= rh.levelmax(); ++i)
 	{
 		if (rh.offset(i, 0) != u.get_grid(i)->offset(0) || rh.offset(i, 1) != u.get_grid(i)->offset(1) || rh.offset(i, 2) != u.get_grid(i)->offset(2) 
 			|| rh.size(i, 0) != u.get_grid(i)->size(0) || rh.size(i, 1) != u.get_grid(i)->size(1) || rh.size(i, 2) != u.get_grid(i)->size(2))
 		{
+			match_mean[i] = (i > u.levelmin());
 			u.cut_patch(i, rh.offset_abs(i, 0), rh.offset_abs(i, 1), rh.offset_abs(i, 2),
-						rh.size(i, 0), rh.size(i, 1), rh.size(i, 2), !bfourier_coarsening );
+						rh.size(i, 0), rh.size(i, 1), rh.size(i, 2));
 		}
 	}
-	if( !bfourier_coarsening ){
-		normalize_levelmin_density( u );
+
+	// matching after all cuts, in an order where a later correction does not undo an earlier one:
+	// shifting the coarse cells goes from the finest level down, shifting the patches from the top up
+	if (bfourier_coarsening)
+	{
+		for (unsigned i = rh.levelmax(); i >= 1; --i)
+			if (match_mean[i])
+				u.match_patch_mean(i, false);
+	}
+	else
+	{
+		for (unsigned i = 1; i <= rh.levelmax(); ++i)
+			if (match_mean[i])
+				u.match_patch_mean(i, true);
+
+		normalize_levelmin_density(u);
 	}
 }

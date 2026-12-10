@@ -34,6 +34,8 @@ void GenerateDensityUnigrid(config_file &cf, const cosmology::calculator*, tf_ty
 
 void normalize_density(grid_hierarchy &delta);
 
-void coarsen_density(const refinement_hierarchy &rh, GridHierarchy<real_t> &u, bool bfourier_coarsening );
+void coarsen_density(const refinement_hierarchy &rh, GridHierarchy<real_t> &u, bool bfourier_coarsening, bool lowk_correction = false, bool lowk_isotropic = false);
+
+void correct_patch_lowk(GridHierarchy<real_t> &u, bool isotropic);
 
 #endif

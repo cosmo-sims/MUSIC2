@@ -524,7 +524,7 @@ void normalize_levelmin_density(grid_hierarchy &delta)
 }
 
 
-void coarsen_density(const refinement_hierarchy &rh, GridHierarchy<real_t> &u, bool bfourier_coarsening )
+void coarsen_density(const refinement_hierarchy &rh, GridHierarchy<real_t> &u, bool bfourier_coarsening, bool lowk_correction, bool lowk_isotropic)
 {
 	const unsigned levelmin_TF = u.levelmin();
 
@@ -555,6 +555,10 @@ void coarsen_density(const refinement_hierarchy &rh, GridHierarchy<real_t> &u, b
 		}
 	}
 
+	// against the parents as they are, before the matching below shifts the covered coarse cells
+	if (lowk_correction)
+		correct_patch_lowk(u, lowk_isotropic);
+
 	// matching after all cuts, in an order where a later correction does not undo an earlier one:
 	// shifting the coarse cells goes from the finest level down, shifting the patches from the top up
 	if (bfourier_coarsening)
@@ -570,5 +574,179 @@ void coarsen_density(const refinement_hierarchy &rh, GridHierarchy<real_t> &u, b
 				u.match_patch_mean(i, true);
 
 		normalize_levelmin_density(u);
+	}
+}
+
+/*******************************************************************************************/
+
+/*! Restore the parent's long-wavelength modes in the composite density of a refined hierarchy.
+ *
+ *  The noise refinement keeps the parent's modes below a third of its Nyquist frequency, so the mismatch
+ *  d = R rho_fine - rho_parent (R: 2^3 average, rho_fine: the composite of the patch and its finer patches)
+ *  has no power there. The solver however sees d only inside the patch, and cutting d off at the patch boundary
+ *  leaks power into exactly these modes, which shifts and shears the displacement field of the whole patch.
+ *  Per level, finest first, this removes the leaked part
+ *      c = F^-1[ W(k) F(chi_patch d) ]
+ *  from the parent everywhere and, piecewise constant, from the patch and all finer levels. Afterwards the
+ *  composite source has the parent's modes below Nyq/3; the fine modes above are only shifted by the smooth c.
+ *  The window W is either the product over axes of Meyer(k, Nyquist/2) (1 below Nyq/6, 0 above Nyq/3), which
+ *  covers the whole cube |k_i| < Nyq/3 kept by the noise refinement, or (isotropic) a cos^2 ramp in |k| from
+ *  1 at Nyq/6 to 0 at Nyq/3 (the default), which leaves the corners of that cube uncorrected but changes the
+ *  patch less.
+ *  The FFT is periodic on the top grid; a nested parent is zero-padded to twice its size and the part of c
+ *  beyond the parent grid is dropped.
+ *
+ *  @param u density hierarchy, patches already cut to the Poisson hierarchy
+ *  @param isotropic use the isotropic window instead of the per-axis Meyer product
+ */
+void correct_patch_lowk(GridHierarchy<real_t> &u, bool isotropic)
+{
+	// composite density of level ilevel as the solver sees it: the level itself, with each finer patch replaced
+	// by its 2^3 average
+	auto composite = [&u](unsigned ilevel) {
+		std::vector<real_t> comp;
+		for (unsigned jlevel = u.levelmax();; --jlevel)
+		{
+			const MeshvarBnd<real_t> &g = *u.get_grid(jlevel);
+			const int nx = g.size(0), ny = g.size(1), nz = g.size(2);
+			std::vector<real_t> cur((size_t)nx * ny * nz);
+			#pragma omp parallel for
+			for (int i = 0; i < nx; ++i)
+				for (int j = 0; j < ny; ++j)
+					for (int k = 0; k < nz; ++k)
+						cur[((size_t)i * ny + j) * nz + k] = g(i, j, k);
+			if (!comp.empty())
+			{
+				const MeshvarBnd<real_t> &f = *u.get_grid(jlevel + 1);
+				const int fy = f.size(1), fz = f.size(2), ox = f.offset(0), oy = f.offset(1), oz = f.offset(2);
+				#pragma omp parallel for
+				for (int i = 0; i < (int)f.size(0) / 2; ++i)
+					for (int j = 0; j < fy / 2; ++j)
+						for (int k = 0; k < fz / 2; ++k)
+						{
+							double avg = 0.0;
+							for (int di = 0; di < 2; ++di)
+								for (int dj = 0; dj < 2; ++dj)
+									for (int dk = 0; dk < 2; ++dk)
+										avg += comp[((size_t)(2 * i + di) * fy + (2 * j + dj)) * fz + (2 * k + dk)];
+							cur[((size_t)(i + ox) * ny + (j + oy)) * nz + (k + oz)] = 0.125 * avg;
+						}
+			}
+			comp.swap(cur);
+			if (jlevel == ilevel)
+				break;
+		}
+		return comp;
+	};
+
+	// finest first: what a step leaves on its parent (including the dropped tail of a nested parent) becomes
+	// part of that parent's own mismatch, which the next coarser step removes
+	for (unsigned ilevel = u.levelmax(); ilevel > u.levelmin(); --ilevel)
+	{
+		const std::vector<real_t> comp = composite(ilevel);
+		MeshvarBnd<real_t> &fine = *u.get_grid(ilevel);
+		MeshvarBnd<real_t> &parent = *u.get_grid(ilevel - 1);
+		const int ox = fine.offset(0), oy = fine.offset(1), oz = fine.offset(2);
+		const int px = parent.size(0), py = parent.size(1), pz = parent.size(2);
+		const int cx = fine.size(0) / 2, cy = fine.size(1) / 2, cz = fine.size(2) / 2;
+		const int fy = fine.size(1), fz = fine.size(2);
+
+		// mismatch on the parent grid, zero outside the patch; periodic on the top grid, zero-padded otherwise
+		const bool periodic = (ilevel - 1 == u.levelmin());
+		const int mx = periodic ? px : 2 * px, my = periodic ? py : 2 * py, mz = periodic ? pz : 2 * pz;
+		const int sx = periodic ? 0 : px / 2, sy = periodic ? 0 : py / 2, sz = periodic ? 0 : pz / 2;
+		const size_t mzp = 2 * (mz / 2 + 1);
+
+		real_t *data = new real_t[(size_t)mx * my * mzp];
+		complex_t *cdata = reinterpret_cast<complex_t *>(data);
+		std::memset(data, 0, sizeof(real_t) * (size_t)mx * my * mzp);
+
+		#pragma omp parallel for
+		for (int i = 0; i < cx; ++i)
+			for (int j = 0; j < cy; ++j)
+				for (int k = 0; k < cz; ++k)
+				{
+					double avg = 0.0;
+					for (int di = 0; di < 2; ++di)
+						for (int dj = 0; dj < 2; ++dj)
+							for (int dk = 0; dk < 2; ++dk)
+								avg += comp[((size_t)(2 * i + di) * fy + (2 * j + dj)) * fz + (2 * k + dk)];
+					avg *= 0.125;
+					data[((size_t)(i + ox + sx) * my + (j + oy + sy)) * mzp + (k + oz + sz)] = avg - parent(i + ox, j + oy, k + oz);
+				}
+
+		fftw_plan_t
+			plan = FFTW_API(plan_dft_r2c_3d)(mx, my, mz, data, cdata, FFTW_ESTIMATE),
+			iplan = FFTW_API(plan_dft_c2r_3d)(mx, my, mz, cdata, data, FFTW_ESTIMATE);
+		FFTW_API(execute)(plan);
+
+		const double fftnorm = 1.0 / ((double)mx * my * mz);
+
+		#pragma omp parallel for
+		for (int i = 0; i < mx; ++i)
+			for (int j = 0; j < my; ++j)
+				for (int k = 0; k < mz / 2 + 1; ++k)
+				{
+					const double kx = (i <= mx / 2) ? i : i - mx;
+					const double ky = (j <= my / 2) ? j : j - my;
+					double w;
+					if (isotropic)
+					{
+						// cos^2 ramp in |k| from 1 at Nyquist/6 to 0 at Nyquist/3 (|k| in cycles per cell, Nyquist = 1/2)
+						const double kr = std::sqrt((kx / mx) * (kx / mx) + (ky / my) * (ky / my) + ((double)k / mz) * ((double)k / mz));
+						const double nu = std::min(1.0, std::max(0.0, (kr - 1.0 / 12.0) * 12.0));
+						const double t = std::cos(0.5 * M_PI * nu);
+						w = t * t;
+					}
+					else
+						w = Meyer_scaling_function(kx, mx / 4.0) * Meyer_scaling_function(ky, my / 4.0) * Meyer_scaling_function(k, mz / 4.0);
+					w *= fftnorm;
+					const size_t q = ((size_t)i * my + j) * (mz / 2 + 1) + k;
+					RE(cdata[q]) *= w;
+					IM(cdata[q]) *= w;
+				}
+
+		FFTW_API(execute)(iplan);
+		FFTW_API(destroy_plan)(plan);
+		FFTW_API(destroy_plan)(iplan);
+
+		// correction on the parent grid
+		std::vector<real_t> dcoarse((size_t)px * py * pz);
+		double crms = 0.0;
+		#pragma omp parallel for reduction(+ : crms)
+		for (int i = 0; i < px; ++i)
+			for (int j = 0; j < py; ++j)
+				for (int k = 0; k < pz; ++k)
+				{
+					const real_t c = data[((size_t)(i + sx) * my + (j + sy)) * mzp + (k + sz)];
+					dcoarse[((size_t)i * py + j) * pz + k] = c;
+					parent(i, j, k) -= c;
+					crms += c * c;
+				}
+		delete[] data;
+
+		// subtract it, constant over the children, from this level and all finer ones
+		for (unsigned jlevel = ilevel; jlevel <= u.levelmax(); ++jlevel)
+		{
+			MeshvarBnd<real_t> &g = *u.get_grid(jlevel);
+			const MeshvarBnd<real_t> &gp = *u.get_grid(jlevel - 1);
+			const int nx = g.size(0), ny = g.size(1), nz = g.size(2);
+			const int gx = g.offset(0), gy = g.offset(1), gz = g.offset(2);
+			const int qy = gp.size(1), qz = gp.size(2);
+			std::vector<real_t> dfine((size_t)nx * ny * nz);
+
+			#pragma omp parallel for
+			for (int i = 0; i < nx; ++i)
+				for (int j = 0; j < ny; ++j)
+					for (int k = 0; k < nz; ++k)
+					{
+						const real_t c = dcoarse[((size_t)(i / 2 + gx) * qy + (j / 2 + gy)) * qz + (k / 2 + gz)];
+						dfine[((size_t)i * ny + j) * nz + k] = c;
+						g(i, j, k) -= c;
+					}
+			dcoarse.swap(dfine);
+		}
+
+		music::ilog.Print("  .level %d : removed leaked long-wavelength modes, rms %g on level %d", ilevel, std::sqrt(crms / ((double)px * py * pz)), ilevel - 1);
 	}
 }

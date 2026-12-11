@@ -771,6 +771,17 @@ int main(int argc, const char *argv[])
 	// .. this parameter needs to be read after the random module is initialised as it will be overwritten by it
 	// .. e.g. PANPHASIA wants false, while MUSIC RNG wants true
 	const bool use_fourier_coarsening = cf.get_value_safe<bool>("setup", "fourier_splicing", true);
+	//... restore the parent's long-wavelength modes that the patch boundaries leak into the composite density
+	//... (on by default; 'no' reproduces the ICs of earlier versions)
+	const bool patch_lowk_correction = cf.get_value_safe<bool>("setup", "patch_lowk_correction", true);
+	//... its k-space window: 'isotropic' (cos^2 in |k|, default, changes the patch less) or 'product' (per-axis Meyer,
+	//... covers the whole cube kept by the noise refinement)
+	const std::string patch_lowk_window = cf.get_value_safe<std::string>("setup", "patch_lowk_window", "isotropic");
+	if (patch_lowk_window != "product" && patch_lowk_window != "isotropic")
+	{
+		music::elog.Print("Unknown [setup] patch_lowk_window = '%s', must be 'product' or 'isotropic'.", patch_lowk_window.c_str());
+		throw std::runtime_error("Unknown [setup] patch_lowk_window");
+	}
 
 	//---------------------------------------------------------------------------------
 	//... THIS IS THE MAIN DRIVER BRANCHING TREE RUNNING THE VARIOUS PARTS OF THE CODE
@@ -796,7 +807,7 @@ int main(int argc, const char *argv[])
 				my_tf_type = delta_matter;
 
 			GenerateDensityHierarchy(cf, the_cosmo_calc.get(), my_tf_type, rh_TF, rand, f, false, false);
-			coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+			coarsen_density(rh_Poisson, f, use_fourier_coarsening, patch_lowk_correction, patch_lowk_window == "isotropic");
 			f.add_refinement_mask(rh_Poisson.get_coord_shift());
 
 			normalize_density(f);
@@ -860,7 +871,7 @@ int main(int argc, const char *argv[])
 				music::ilog << "-------------------------------------------------------------------------------" << std::endl;
 				music::ulog.Print("Computing baryon density...");
 				GenerateDensityHierarchy(cf, the_cosmo_calc.get(), delta_baryon, rh_TF, rand, f, false, bbshift);
-				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+				coarsen_density(rh_Poisson, f, use_fourier_coarsening, patch_lowk_correction, patch_lowk_window == "isotropic");
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
 
@@ -933,7 +944,7 @@ int main(int argc, const char *argv[])
 				{
 					music::ulog.Print("Generating velocity perturbations...");
 					GenerateDensityHierarchy(cf, the_cosmo_calc.get(), theta_cdm, rh_TF, rand, f, false, false);
-					coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+					coarsen_density(rh_Poisson, f, use_fourier_coarsening, patch_lowk_correction, patch_lowk_window == "isotropic");
 					f.add_refinement_mask(rh_Poisson.get_coord_shift());
 					normalize_density(f);
 					u = f;
@@ -1002,7 +1013,7 @@ int main(int argc, const char *argv[])
 				//... we do baryons and have velocity transfer functions, or we do SPH and not to shift
 				//... do DM first
 				GenerateDensityHierarchy(cf, the_cosmo_calc.get(), theta_cdm, rh_TF, rand, f, false, false);
-				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+				coarsen_density(rh_Poisson, f, use_fourier_coarsening, patch_lowk_correction, patch_lowk_window == "isotropic");
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
 
@@ -1060,7 +1071,7 @@ int main(int argc, const char *argv[])
 				music::ulog.Print("Computing baryon velocitites...");
 				//... do baryons
 				GenerateDensityHierarchy(cf, the_cosmo_calc.get(), theta_baryon, rh_TF, rand, f, false, bbshift);
-				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+				coarsen_density(rh_Poisson, f, use_fourier_coarsening, patch_lowk_correction, patch_lowk_window == "isotropic");
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
 
@@ -1141,7 +1152,7 @@ int main(int argc, const char *argv[])
 			music::ilog << "-------------------------------------------------------------------------------" << std::endl;
 
 			GenerateDensityHierarchy(cf, the_cosmo_calc.get(), my_tf_type, rh_TF, rand, f, false, false);
-			coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+			coarsen_density(rh_Poisson, f, use_fourier_coarsening, patch_lowk_correction, patch_lowk_window == "isotropic");
 			f.add_refinement_mask(rh_Poisson.get_coord_shift());
 			normalize_density(f);
 
@@ -1246,7 +1257,7 @@ int main(int argc, const char *argv[])
 				music::ulog.Print("Computing baryon displacements...");
 
 				GenerateDensityHierarchy(cf, the_cosmo_calc.get(), theta_baryon, rh_TF, rand, f, false, bbshift);
-				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+				coarsen_density(rh_Poisson, f, use_fourier_coarsening, patch_lowk_correction, patch_lowk_window == "isotropic");
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
 
@@ -1343,7 +1354,7 @@ int main(int argc, const char *argv[])
 					my_tf_type = delta_matter;
 
 				GenerateDensityHierarchy(cf, the_cosmo_calc.get(), my_tf_type, rh_TF, rand, f, false, false);
-				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+				coarsen_density(rh_Poisson, f, use_fourier_coarsening, patch_lowk_correction, patch_lowk_window == "isotropic");
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
 
@@ -1441,7 +1452,7 @@ int main(int argc, const char *argv[])
 				music::ulog.Print("Computing baryon density...");
 
 				GenerateDensityHierarchy(cf, the_cosmo_calc.get(), delta_baryon, rh_TF, rand, f, true, false);
-				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+				coarsen_density(rh_Poisson, f, use_fourier_coarsening, patch_lowk_correction, patch_lowk_window == "isotropic");
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
 
@@ -1484,7 +1495,7 @@ int main(int argc, const char *argv[])
 				music::ulog.Print("Computing baryon displacements...");
 
 				GenerateDensityHierarchy(cf, the_cosmo_calc.get(), delta_baryon, rh_TF, rand, f, false, bbshift);
-				coarsen_density(rh_Poisson, f, use_fourier_coarsening);
+				coarsen_density(rh_Poisson, f, use_fourier_coarsening, patch_lowk_correction, patch_lowk_window == "isotropic");
 				f.add_refinement_mask(rh_Poisson.get_coord_shift());
 				normalize_density(f);
 

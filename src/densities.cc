@@ -114,6 +114,20 @@ void fft_coarsen(m1 &v, m2 &V)
 	FFTW_API(destroy_plan)(ipc);
 }
 
+//! padding of a density grid: the periodic base grid has none
+template <typename T>
+inline size_t grid_padding(const DensityGrid<T> &, int)
+{
+	return 0;
+}
+
+//! padding of a padded refinement grid
+template <typename T>
+inline size_t grid_padding(const PaddedDensitySubGrid<T> &g, int i)
+{
+	return g.margin(i);
+}
+
 /* interpolate downwards in the hierarchy */
 template <typename m1, typename m2>
 void fft_interpolate(m1 &V, m2 &v, int margin, bool from_basegrid = false)
@@ -122,12 +136,18 @@ void fft_interpolate(m1 &V, m2 &v, int margin, bool from_basegrid = false)
 	size_t nxf = v.size(0), nyf = v.size(1), nzf = v.size(2), nzfp = nzf + 2;
 	size_t mxf = v.margin(0), myf = v.margin(1), mzf = v.margin(2);
 
-	// adjust offsets to respect margins, all grids have 'margins' except basegrid (which is periodic)
+	// adjust offsets to respect margins, all grids have 'margins' except basegrid (which is periodic):
+	// the padded fine grid starts mf/2 coarse cells before the fine patch, which itself starts at
+	// 'offset' coarse cells after the start of the unpadded coarse grid, i.e. at index
+	// offset + mc - mf/2 of the padded coarse grid (mc = coarse padding, mf = fine padding).
+	// mc and mf differ if convolution_margin < 0 (padding = half the grid size of each level).
+	// (mf - mf/2 is used so that equal odd paddings give the same offset as before.)
 	if (!from_basegrid)
 	{
-		oxf +=  mxf/2;
-		oyf +=  myf/2;
-		ozf +=  mzf/2;
+		const int mxc = (int)grid_padding(V, 0), myc = (int)grid_padding(V, 1), mzc = (int)grid_padding(V, 2);
+		oxf += mxc - (int)(mxf - mxf / 2);
+		oyf += myc - (int)(myf - myf / 2);
+		ozf += mzc - (int)(mzf - mzf / 2);
 	}
 	else
 	{
@@ -419,6 +439,9 @@ void GenerateDensityHierarchy(config_file &cf, const cosmology::calculator* cc, 
 			coarse = fine;
 		}
 
+		//... with a single level (unigrid) the loop above never runs and 'top' is still allocated
+		if (nlevels == 1)
+			delete top;
 		delete coarse;
 	}
 

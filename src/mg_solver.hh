@@ -19,6 +19,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <vector>
 
 #include <mg_operators.hh>
@@ -412,11 +413,11 @@ double solver<S, I, O>::compute_error(const GridHierarchy<real_t> &uh, const Gri
 				nz = uh.get_grid(ilevel)->size(2);
 
 		double err = 0.0, mean_res = 0.0;
-		size_t count = 0;
+		size_t count = 0, nnonfinite = 0;
 
 		double h = 1.0 / (1ul << ilevel), h2 = h * h;
 
-		#pragma omp parallel for reduction(+ : err, count, mean_res) collapse(3)
+		#pragma omp parallel for reduction(+ : err, count, mean_res, nnonfinite) collapse(3)
 		for (int ix = 0; ix < nx; ++ix)
 			for (int iy = 0; iy < ny; ++iy)
 				for (int iz = 0; iz < nz; ++iz)
@@ -424,7 +425,10 @@ double solver<S, I, O>::compute_error(const GridHierarchy<real_t> &uh, const Gri
 					double res = (double)m_scheme.apply(*uh.get_grid(ilevel), ix, iy, iz) + h2 * (double)((*fh.get_grid(ilevel))(ix, iy, iz));
 					double val = (*uh.get_grid(ilevel))(ix, iy, iz);
 
-					if (fabs(val) > 0.0)
+					//... NaN/inf would otherwise be skipped below and the error would look fine
+					if (!std::isfinite(res) || !std::isfinite(val))
+						++nnonfinite;
+					else if (fabs(val) > 0.0)
 					{
 						err += fabs(res / val);
 						mean_res += fabs(res);
@@ -440,9 +444,16 @@ double solver<S, I, O>::compute_error(const GridHierarchy<real_t> &uh, const Gri
 		if (verbose)
 			std::cout << "      Level " << std::setw(6) << ilevel << ",   Error = " << err << std::endl;
 
+		if (nnonfinite > 0)
+		{
+			music::elog.Print("[mg] level %3d: %zu cells with NaN or inf in the solution or residual", ilevel, nnonfinite);
+			err = std::numeric_limits<double>::quiet_NaN();
+		}
+
 		music::dlog.Print("[mg]      level %3d,  residual %g,  rel. error %g", ilevel, mean_res, err);
 
-		maxerr = std::max(maxerr, err);
+		if (std::isnan(err) || err > maxerr) // NaN must propagate (std::max would drop it)
+			maxerr = err;
 	}
 	return maxerr;
 }
@@ -554,6 +565,13 @@ double solver<S, I, O>::solve(GridHierarchy<real_t> &uh, double acc, double h, b
 		err = compute_error(*m_pu, *m_pf, fullverbose);
 		++niter;
 
+		//... a NaN/inf error would otherwise pass the convergence test below
+		if (!std::isfinite(err))
+		{
+			music::elog.Print("Multigrid Poisson solver: error is %g after %u V-cycles (NaN or inf in the source or solution).", err, niter);
+			throw std::runtime_error("Multigrid Poisson solver: non-finite error");
+		}
+
 		if (fullverbose)
 		{
 			music::ulog.Print("  multigrid iteration %3d, maximum RMS residual = %g", niter, err);
@@ -570,8 +588,11 @@ double solver<S, I, O>::solve(GridHierarchy<real_t> &uh, double acc, double h, b
 
 	if (err > acc)
 	{
-		std::cout << "Error : no convergence in Poisson solver" << std::endl;
-		music::elog.Print("No convergence in Poisson solver, final error: %g.", err);
+		std::cerr << " - WARNING: multigrid Poisson solver did not converge: final error " << err
+							<< " > requested accuracy " << acc << " after " << niter << " V-cycles." << std::endl;
+		music::wlog.Print("Multigrid Poisson solver did not converge: final error %g > requested accuracy %g after %u V-cycles.",
+											err, acc, niter);
+		music::wlog.Print("Continuing; the potential on the refinement levels is only accurate to this level.");
 	}
 	else if (verbose)
 	{

@@ -364,6 +364,9 @@ public:
 	//! assignment operator for rectangular meshes
 	Meshvar<real_t> &operator=(const Meshvar<real_t> &m)
 	{
+		if (this == &m)
+			return *this;
+
 		m_nx = m.m_nx;
 		m_ny = m.m_ny;
 		m_nz = m.m_nz;
@@ -373,7 +376,7 @@ public:
 		m_offz = m.m_offz;
 
 		if (m_pdata != NULL)
-			delete m_pdata;
+			delete[] m_pdata;
 
 		m_pdata = new real_t[m_nx * m_ny * m_nz];
 
@@ -468,7 +471,15 @@ public:
 	//! assignment operator for rectangular meshes with ghost zones
 	MeshvarBnd<real_t> &operator=(const MeshvarBnd<real_t> &m)
 	{
-		if (this->m_nx != m.m_nx || this->m_ny != m.m_ny || this->m_nz != m.m_nz)
+		if (this == &m)
+			return *this;
+
+		m_nbnd = m.m_nbnd;
+		this->m_offx = m.m_offx;
+		this->m_offy = m.m_offy;
+		this->m_offz = m.m_offz;
+
+		if (this->m_nx != m.m_nx || this->m_ny != m.m_ny || this->m_nz != m.m_nz || m_pdata == NULL)
 		{
 			this->m_nx = m.m_nx;
 			this->m_ny = m.m_ny;
@@ -1018,13 +1029,18 @@ public:
 	//! assign (element-wise) two grid hierarchies
 	GridHierarchy<T> &operator=(const GridHierarchy<T> &gh)
 	{
+		if (this == &gh)
+			return *this;
+
+		//... replace (not append to) the refinement masks
+		for (size_t i = 0; i < m_ref_masks.size(); ++i)
+			delete m_ref_masks[i];
+		m_ref_masks.clear();
+
 		bhave_refmask = gh.bhave_refmask;
 
-		if (bhave_refmask)
-		{
-			for (unsigned i = 0; i <= gh.levelmax(); ++i)
-				m_ref_masks.push_back(new refinement_mask(*(gh.m_ref_masks[i])));
-		}
+		for (size_t i = 0; i < gh.m_ref_masks.size(); ++i)
+			m_ref_masks.push_back(new refinement_mask(*(gh.m_ref_masks[i])));
 
 		if (!is_consistent(gh))
 		{
@@ -1363,9 +1379,11 @@ public:
 			{
 				music::ilog.Print("volume can only be shifted by multiples of %d coarse cells.", shift_unit);
 			}
-			xshift_[0] = (int)((0.5 - xc[0]) * (double)ncoarse / shift_unit + 0.5) * shift_unit; // ARJ(int)((0.5 - xc[0]) * ncoarse);
-			xshift_[1] = (int)((0.5 - xc[1]) * (double)ncoarse / shift_unit + 0.5) * shift_unit; // ARJ(int)((0.5 - xc[1]) * ncoarse);
-			xshift_[2] = (int)((0.5 - xc[2]) * (double)ncoarse / shift_unit + 0.5) * shift_unit; // ARJ(int)((0.5 - xc[2]) * ncoarse);
+			// round to the nearest multiple of shift_unit (floor(x+0.5): a cast to int would truncate
+			// negative shifts toward zero, i.e. one shift unit too short for centres right of 0.5)
+			xshift_[0] = (int)std::floor((0.5 - xc[0]) * (double)ncoarse / shift_unit + 0.5) * shift_unit; // ARJ(int)((0.5 - xc[0]) * ncoarse);
+			xshift_[1] = (int)std::floor((0.5 - xc[1]) * (double)ncoarse / shift_unit + 0.5) * shift_unit; // ARJ(int)((0.5 - xc[1]) * ncoarse);
+			xshift_[2] = (int)std::floor((0.5 - xc[2]) * (double)ncoarse / shift_unit + 0.5) * shift_unit; // ARJ(int)((0.5 - xc[2]) * ncoarse);
 
 			// xshift_[0] = (int)((0.5 - xc[0]) * ncoarse);
 			// xshift_[1] = (int)((0.5 - xc[1]) * ncoarse);

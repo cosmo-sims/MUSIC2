@@ -240,6 +240,7 @@ class cart_output_plugin : public output_plugin
 			ofs.write( (char *)&this_header.extras,sizeof(this_header.extras));
 			ofs.write( (char *)&blksize, sizeof(int) );
 			ofs.close();
+			check_output_stream( ofs, headfname );
 			music::ilog.Print("CART : done writing header file.");
 		}
 
@@ -297,12 +298,12 @@ class cart_output_plugin : public output_plugin
 
 			// generate all temp file names
 			char fnx[256],fny[256],fnz[256],fnvx[256],fnvy[256],fnvz[256];
-			snprintf( fnx,  256, "___ic_temp_%05d.bin", 100*id_dm_pos+0 );
-			snprintf( fny,  256, "___ic_temp_%05d.bin", 100*id_dm_pos+1 );
-			snprintf( fnz,  256, "___ic_temp_%05d.bin", 100*id_dm_pos+2 );
-			snprintf( fnvx, 256, "___ic_temp_%05d.bin", 100*id_dm_vel+0 );
-			snprintf( fnvy, 256, "___ic_temp_%05d.bin", 100*id_dm_vel+1 );
-			snprintf( fnvz, 256, "___ic_temp_%05d.bin", 100*id_dm_vel+2 );
+			snprintf( fnx,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_pos+0 );
+			snprintf( fny,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_pos+1 );
+			snprintf( fnz,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_pos+2 );
+			snprintf( fnvx, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_vel+0 );
+			snprintf( fnvy, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_vel+1 );
+			snprintf( fnvz, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_vel+2 );
 
 			// create buffers for temporary data
 			T_store *tmp1, *tmp2, *tmp3, *tmp4, *tmp5, *tmp6;
@@ -379,6 +380,7 @@ class cart_output_plugin : public output_plugin
 			ifs_vy.close();
 			ifs_vz.close();
 			ofs.close();
+			check_output_stream( ofs, partfname );
 
 			// clean up temp files
 			unlink(fnx);
@@ -422,13 +424,13 @@ class cart_output_plugin : public output_plugin
 
 			// generate all temp file names
 			char fnx[256],fny[256],fnz[256],fnvx[256],fnvy[256],fnvz[256],fnpma[256]; //add fields here
-			snprintf( fnx,  256, "___ic_temp_%05d.bin", 100*id_gas_pos+0 );
-			snprintf( fny,  256, "___ic_temp_%05d.bin", 100*id_gas_pos+1 );
-			snprintf( fnz,  256, "___ic_temp_%05d.bin", 100*id_gas_pos+2 );
-			snprintf( fnvx, 256, "___ic_temp_%05d.bin", 100*id_gas_vel+0 );
-			snprintf( fnvy, 256, "___ic_temp_%05d.bin", 100*id_gas_vel+1 );
-			snprintf( fnvz, 256, "___ic_temp_%05d.bin", 100*id_gas_vel+2 );
-			snprintf( fnpma,256, "___ic_temp_%05d.bin", 100*id_gas_pma ); //add fields here
+			snprintf( fnx,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_gas_pos+0 );
+			snprintf( fny,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_gas_pos+1 );
+			snprintf( fnz,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_gas_pos+2 );
+			snprintf( fnvx, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_gas_vel+0 );
+			snprintf( fnvy, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_gas_vel+1 );
+			snprintf( fnvz, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_gas_vel+2 );
+			snprintf( fnpma,256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_gas_pma ); //add fields here
 
 			// create buffers for temporary data
 			T_store *tmp1, *tmp2, *tmp3, *tmp4, *tmp5, *tmp6, *tmp7; //add fields here
@@ -512,6 +514,7 @@ class cart_output_plugin : public output_plugin
 			ifs_vz.close();
 			ifs_pma.close();
 			ofs.close();
+			check_output_stream( ofs, hydrofname );
 
 			// clean up temp files
 			unlink(fnx);
@@ -540,7 +543,7 @@ class cart_output_plugin : public output_plugin
 		explicit cart_output_plugin ( config_file& cf )
 			: output_plugin( cf )
 		{
-			mkdir( fname_.c_str(), 0777 );
+			make_output_directory( fname_ );
 
 			do_baryons_ = cf.get_value<bool>("setup","baryons");
 			hsize_ = 533; // dm & hydro run (omega_b is included in header -- 529 for oldstyle)
@@ -668,7 +671,7 @@ class cart_output_plugin : public output_plugin
 			double xfac = (double) header_.NGRIDC;
 
 			char temp_fname[256];
-			snprintf( temp_fname, 256, "___ic_temp_%05d.bin", 100*id_dm_pos+coord );
+			snprintf( temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_pos+coord );
 			std::ofstream ofs_temp( temp_fname, std::ios::binary|std::ios::trunc );
 
 			size_t blksize = sizeof(T_store)*nptot;
@@ -715,6 +718,7 @@ class cart_output_plugin : public output_plugin
 				throw std::runtime_error("I/O error while writing temporary file for positions");
 
 			ofs_temp.close();
+			check_output_stream( ofs_temp, temp_fname );
 		}
 
 		void write_dm_velocity( int coord, const grid_hierarchy& gh )
@@ -746,7 +750,7 @@ class cart_output_plugin : public output_plugin
 			//snl	    exit(1);
 
 			char temp_fname[256];
-			snprintf( temp_fname, 256, "___ic_temp_%05d.bin", 100*id_dm_vel+coord );
+			snprintf( temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_vel+coord );
 			std::ofstream ofs_temp( temp_fname, std::ios::binary|std::ios::trunc );
 
 			size_t blksize = sizeof(T_store)*nptot;
@@ -788,6 +792,7 @@ class cart_output_plugin : public output_plugin
 				throw std::runtime_error("I/O error while writing temporary file for DM velocities");
 
 			ofs_temp.close();
+			check_output_stream( ofs_temp, temp_fname );
 		}
 
 		void write_dm_density( const grid_hierarchy& gh ){} //... we don't care about DM density for art
@@ -819,7 +824,7 @@ class cart_output_plugin : public output_plugin
 			}
 
 			char temp_fname[256];
-			snprintf( temp_fname, 256, "___ic_temp_%05d.bin", 100*id_gas_vel+coord );
+			snprintf( temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_gas_vel+coord );
 			std::ofstream ofs_temp( temp_fname, std::ios::binary|std::ios::trunc );
 
 			size_t blksize = sizeof(T_store)*nptot;
@@ -860,6 +865,7 @@ class cart_output_plugin : public output_plugin
 				throw std::runtime_error("I/O error while writing temporary file for gas velocities");
 
 			ofs_temp.close();
+			check_output_stream( ofs_temp, temp_fname );
 		}
 
 		void write_gas_density( const grid_hierarchy& gh ){
@@ -873,7 +879,7 @@ class cart_output_plugin : public output_plugin
 
 			// write gas positions to cell centers
 			for (int coord=0; coord < 3; coord++ ) {
-				snprintf( temp_fname, 256, "___ic_temp_%05d.bin", 100*id_gas_pos+coord );
+				snprintf( temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_gas_pos+coord );
 				std::ofstream ofs_temp( temp_fname, std::ios::binary|std::ios::trunc );
 				ofs_temp.write( (char *)&blksize, sizeof(size_t) );
 
@@ -918,13 +924,14 @@ class cart_output_plugin : public output_plugin
 					throw std::runtime_error("I/O error while writing temporary file for gas positions");
 
 				ofs_temp.close();
+				check_output_stream( ofs_temp, temp_fname );
 			}
 
 			// write gas densities
 			{
 				double pmafac = header_.Omb0 / header_.Om0 ;
 				double pma;
-				snprintf( temp_fname, 256, "___ic_temp_%05d.bin", 100*id_gas_pma);
+				snprintf( temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_gas_pma);
 				std::ofstream ofs_temp( temp_fname, std::ios::binary|std::ios::trunc );
 				ofs_temp.write( (char *)&blksize, sizeof(size_t) );
 
@@ -963,6 +970,7 @@ class cart_output_plugin : public output_plugin
 					throw std::runtime_error("I/O error while writing temporary file for gas densities");
 
 				ofs_temp.close();
+				check_output_stream( ofs_temp, temp_fname );
 			}
 		}
 

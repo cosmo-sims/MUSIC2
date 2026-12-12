@@ -598,17 +598,17 @@ protected:
 		char fnx[256],fny[256],fnz[256],fnvx[256],fnvy[256],fnvz[256],fnm[256];
 		char fnc[256], fnl[256], fnlid[256];
         
-		snprintf( fnx, 256, "___ic_temp_%05d.bin", 100*id_dm_pos+0 );
-		snprintf( fny, 256, "___ic_temp_%05d.bin", 100*id_dm_pos+1 );
-		snprintf( fnz, 256, "___ic_temp_%05d.bin", 100*id_dm_pos+2 );
-		snprintf( fnvx,256, "___ic_temp_%05d.bin", 100*id_dm_vel+0 );
-		snprintf( fnvy,256, "___ic_temp_%05d.bin", 100*id_dm_vel+1 );
-		snprintf( fnvz,256, "___ic_temp_%05d.bin", 100*id_dm_vel+2 );
-		snprintf( fnm, 256, "___ic_temp_%05d.bin", 100*id_dm_mass  );
+		snprintf( fnx, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_pos+0 );
+		snprintf( fny, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_pos+1 );
+		snprintf( fnz, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_pos+2 );
+		snprintf( fnvx,256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_vel+0 );
+		snprintf( fnvy,256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_vel+1 );
+		snprintf( fnvz,256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_vel+2 );
+		snprintf( fnm, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_mass  );
 
-		snprintf( fnc,  256, "___ic_temp_%05d.bin", 100*id_dm_conn );
-		snprintf( fnl,  256, "___ic_temp_%05d.bin", 100*id_dm_level );
-		snprintf( fnlid,  256, "___ic_temp_%05d.bin", 100*id_dm_lagrangeid );
+		snprintf( fnc,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_conn );
+		snprintf( fnl,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_level );
+		snprintf( fnlid,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_lagrangeid );
 		
     	pistream iffs1, iffs2, iffs3;
 	    
@@ -664,14 +664,15 @@ protected:
 		for( unsigned ifile=0; ifile<nfiles_; ++ifile )
         {
                         
+			std::string this_fname = fname_;
 			if( nfiles_ > 1 )
 			{
 				char ffname[256];
 				snprintf(ffname,256,"%s.%d",fname_.c_str(), ifile);
-				ofs_.open(ffname, std::ios::binary|std::ios::trunc );
-			}else{
-				ofs_.open(fname_.c_str(), std::ios::binary|std::ios::trunc );
+				this_fname = ffname;
 			}
+			ofs_.open(this_fname.c_str(), std::ios::binary|std::ios::trunc );
+			check_output_stream( ofs_, this_fname );
 			
             
 			size_t np_this_file = nftype1_per_file[ifile] + nftype2_per_file[ifile] + nftype5_per_file[ifile];
@@ -893,6 +894,7 @@ protected:
 			
 			ofs_.flush();
 			ofs_.close();
+			check_output_stream( ofs_, this_fname );
 			
             wrote_p += nftype1_per_file[ifile] + nftype2_per_file[ifile] + nftype5_per_file[ifile];
 		}
@@ -1229,7 +1231,7 @@ public:
 			temp_dat.reserve(block_buf_size_);
             
             char temp_fname[256];
-			snprintf( temp_fname, 256, "___ic_temp_%05d.bin", 100*id_dm_mass );
+			snprintf( temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_mass );
 			std::ofstream ofs_temp( temp_fname, std::ios::binary|std::ios::trunc );
             
             double mfac = header_.Omega0 * rhoc * pow(header_.BoxSize,3.);
@@ -1283,6 +1285,8 @@ public:
                 music::elog.Print("I/O error while writing temporary file for masses");
                 throw std::runtime_error("I/O error while writing temporary file for masses");
             }
+            ofs_temp.close();
+            check_output_stream(ofs_temp, temp_fname);
             
             if( num_p_t2 > 0 )
                 music::wlog.Print("gadget_tetmesh: passive type-2 particles carry mass: total mass is %.4f%% above Omega_m*rho_crit*V (type 2: %g, all: %g, expected: %g)",
@@ -1301,7 +1305,7 @@ public:
 			temp_dat.reserve(block_buf_size_);
             
             char temp_fname[256];
-			snprintf( temp_fname, 256, "___ic_temp_%05d.bin", 100*id_dm_conn );
+			snprintf( temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_conn );
 			std::ofstream ofs_temp( temp_fname, std::ios::binary|std::ios::trunc );
             
             size_t blksize = sizeof(long long)*num_p*8;
@@ -1351,6 +1355,8 @@ public:
                 music::elog.Print("I/O error while writing temporary file for connectivities");
                 throw std::runtime_error("I/O error while writing temporary file for connectivities");
             }
+            ofs_temp.close();
+            check_output_stream(ofs_temp, temp_fname);
         }
         
         // write all particle levels
@@ -1360,7 +1366,7 @@ public:
 			temp_dat.reserve(block_buf_size_);
             
             char temp_fname[256];
-			snprintf( temp_fname, 256, "___ic_temp_%05d.bin", 100*id_dm_level );
+			snprintf( temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_level );
 			std::ofstream ofs_temp( temp_fname, std::ios::binary|std::ios::trunc );
             
             size_t blksize = sizeof(int)*num_p;
@@ -1397,6 +1403,8 @@ public:
                 music::elog.Print("I/O error while writing temporary file for masses");
                 throw std::runtime_error("I/O error while writing temporary file for masses");
             }
+            ofs_temp.close();
+            check_output_stream(ofs_temp, temp_fname);
         }
         
         // write all particle lagrange_ids
@@ -1406,7 +1414,7 @@ public:
 			temp_dat.reserve(block_buf_size_);
             
             char temp_fname[256];
-			snprintf( temp_fname, 256,"___ic_temp_%05d.bin", 100*id_dm_lagrangeid );
+			snprintf( temp_fname, 256,"___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_lagrangeid );
 			std::ofstream ofs_temp( temp_fname, std::ios::binary|std::ios::trunc );
             
             size_t blksize = sizeof(size_t)*num_p;
@@ -1443,6 +1451,8 @@ public:
                 music::elog.Print("I/O error while writing temporary file for masses");
                 throw std::runtime_error("I/O error while writing temporary file for masses");
             }
+            ofs_temp.close();
+            check_output_stream(ofs_temp, temp_fname);
         }
         
 	}
@@ -1457,7 +1467,7 @@ public:
         double xfac = header_.BoxSize;
         
         char temp_fname[256];
-        snprintf( temp_fname, 256, "___ic_temp_%05d.bin", 100*id_dm_pos+coord );
+        snprintf( temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_pos+coord );
         std::ofstream ofs_temp( temp_fname, std::ios::binary|std::ios::trunc );
         
         // write all particle masses
@@ -1507,6 +1517,8 @@ public:
                 music::elog.Print("I/O error while writing temporary file for masses");
                 throw std::runtime_error("I/O error while writing temporary file for masses");
             }
+            ofs_temp.close();
+            check_output_stream(ofs_temp, temp_fname);
         }
 	}
 	
@@ -1523,7 +1535,7 @@ public:
         temp_dat.reserve(block_buf_size_);
         
         char temp_fname[256];
-        snprintf( temp_fname, 256, "___ic_temp_%05d.bin", 100*id_dm_vel+coord );
+        snprintf( temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100*id_dm_vel+coord );
 		std::ofstream ofs_temp( temp_fname, std::ios::binary|std::ios::trunc );
         
         // write all particle masses
@@ -1576,6 +1588,7 @@ public:
         }
         
         ofs_temp.close();
+        check_output_stream(ofs_temp, temp_fname);
 	}
 	
 	void write_dm_density( const grid_hierarchy& gh )

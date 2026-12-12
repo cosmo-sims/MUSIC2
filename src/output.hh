@@ -20,6 +20,7 @@
 
 #include <string>
 #include <map>
+#include <stdexcept>
 
 #include "general.hh"
 #include "mesh.hh"
@@ -139,6 +140,26 @@ struct output_plugin_creator
 	//! destroy an instance of a plug-in
 	virtual ~output_plugin_creator() { }
 };
+
+//! process id of this run; used to make temporary file names unique per run
+long music_run_id();
+
+//! remove all temporary files (___ic_temp_<pid>_*.bin) created by this run in the current directory
+void remove_temp_files();
+
+//! create an output directory; an already existing one is fine, any other failure throws a std::runtime_error
+void make_output_directory( const std::string& dirname );
+
+//! log an error and throw a std::runtime_error if a stream used to write a file is in a failed state
+template< typename stream_t >
+inline void check_output_stream( const stream_t& s, const std::string& fname )
+{
+	if( s.fail() )
+	{
+		music::elog.Print("I/O error while writing file \'%s\' (missing directory, no permission or disk full?)", fname.c_str());
+		throw std::runtime_error(std::string("I/O error while writing file \'") + fname + "\'");
+	}
+}
 
 //! maps the name of a plug-in to a pointer of the factory pattern 
 std::map< std::string, output_plugin_creator *>& get_output_plugin_map();

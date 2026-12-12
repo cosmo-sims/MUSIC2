@@ -528,7 +528,7 @@ int run_white_noise_only(config_file &cf)
 #endif
 }
 
-int main(int argc, const char *argv[])
+static int music_main(int argc, const char *argv[])
 {
 	const unsigned nbnd = 4;
 
@@ -557,7 +557,7 @@ int main(int argc, const char *argv[])
 		print_output_plugins();
 
 		std::cerr << "\n In order to run, you need to specify a parameter file!\n\n";
-		exit(0);
+		return 1;
 	}
 
 	//------------------------------------------------------------------------------
@@ -627,7 +627,10 @@ int main(int argc, const char *argv[])
 		int status = run_white_noise_only(cf);
 		if (CONFIG::FFTW_threads_ok)
 			FFTW_API(cleanup_threads)();
-		music::ilog << " - Done!" << std::endl << std::endl;
+		if (status == 0)
+			music::ilog << " - Done!" << std::endl << std::endl;
+		else
+			music::ilog << " - Run FAILED: the white-noise file is incomplete and must not be used." << std::endl << std::endl;
 		return status;
 	}
 
@@ -1562,6 +1565,11 @@ int main(int argc, const char *argv[])
 		std::cerr << " - " << excp.what() << std::endl;
 		std::cerr << " - A fatal error occured. We need to exit...\n";
 		bfatal = true;
+
+		// the output is incomplete: do not finalize it, but release the plugin
+		// and remove the temporary files that this run created
+		try { delete the_output_plugin; } catch (...) {}
+		remove_temp_files();
 	}
 
 	music::ilog << "===============================================================================" << std::endl;
@@ -1585,6 +1593,15 @@ int main(int argc, const char *argv[])
 	//------------------------------------------------------------------------------
 	//... we are done !
 	//------------------------------------------------------------------------------
+	if (bfatal)
+	{
+		music::ilog << " - Run FAILED: any output written by this run is incomplete and must not be used." << std::endl << std::endl;
+		ltime = time(NULL);
+		music::ulog.Print("Run FAILED on %s", asctime(localtime(&ltime)));
+		cf.dump_to_log();
+		return 1;
+	}
+
 	music::ilog << " - Done!" << std::endl << std::endl;
 
 	ltime = time(NULL);
@@ -1594,4 +1611,25 @@ int main(int argc, const char *argv[])
 	cf.dump_to_log();
 
 	return 0;
+}
+
+int main(int argc, const char *argv[])
+{
+	try
+	{
+		return music_main(argc, argv);
+	}
+	catch (std::exception &excp)
+	{
+		music::elog.Print("Fatal error occured. Code will exit:");
+		music::elog.Print("Exception: %s", excp.what());
+		std::cerr << " - " << excp.what() << std::endl;
+		std::cerr << " - A fatal error occured. We need to exit...\n";
+	}
+	catch (...)
+	{
+		std::cerr << " - A fatal error of unknown type occured. We need to exit...\n";
+	}
+	remove_temp_files();
+	return 1;
 }

@@ -29,6 +29,21 @@
 #include <cstdlib>
 #include "hdf5.h"
 
+#include <stdexcept>
+
+class HDFException : public std::runtime_error {
+	public:
+	 HDFException( const std::string &errtxt ) : std::runtime_error(errtxt) { }
+};
+
+//! throw an HDFException if an HDF5 call returned an invalid id
+#define HDF_CHECK_ID( id, what, name ) \
+  do { if( (id) < 0 ) throw HDFException( std::string("[HDF_IO] ") + (what) + " failed for file \'" + (name) + "\'" ); } while(0)
+
+//! throw an HDFException if an HDF5 call returned a negative status
+#define HDF_CHECK_STATUS( call, what, name ) \
+  do { if( (call) < 0 ) throw HDFException( std::string("[HDF_IO] ") + (what) + " failed for file \'" + (name) + "\'" ); } while(0)
+
 template<typename T>
 hid_t GetDataType( void )
 {
@@ -54,16 +69,9 @@ hid_t GetDataType( void )
 		return H5T_NATIVE_ULLONG;
 	
   
-  std::cerr << " - Error: [HDF_IO] trying to evaluate unsupported type in GetDataType\n\n";
-  return -1;
+  throw HDFException( "[HDF_IO] trying to evaluate unsupported type in GetDataType" );
 }
 
-#include <stdexcept>
- 
-class HDFException : public std::runtime_error {
-	public:
-	 HDFException( const std::string &errtxt ) : std::runtime_error(errtxt) { }
-};
 
 
 inline bool DoesFileExist( std::string Filename ){
@@ -87,6 +95,7 @@ inline void HDFCreateFile( std::string Filename )
 {
   hid_t HDF_FileID;
   HDF_FileID = H5Fcreate( Filename.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fcreate", Filename );
   H5Fclose( HDF_FileID );
 }
 
@@ -104,6 +113,7 @@ inline void HDFGetDatasetExtent( const std::string Filename, const std::string O
   hid_t HDF_FileID, HDF_DatasetID, HDF_DataspaceID;
 
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
 
   //... save old error handler
   herr_t   (*old_func)(void*);
@@ -159,6 +169,7 @@ inline void HDFReadDataset( const std::string Filename, const std::string ObjNam
   HDF_Type = GetDataType<T>();
 
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
 
 
   //... save old error handler
@@ -210,7 +221,7 @@ inline void HDFReadDataset( const std::string Filename, const std::string ObjNam
   }
 
   //... read the dataset
-  H5Dread( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL, H5P_DEFAULT, &Data[0] );
+  HDF_CHECK_STATUS( H5Dread( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL, H5P_DEFAULT, &Data[0] ), "H5Dread", Filename );
 
   if( Data.size() != HDF_StorageSize ){
     std::cerr << " - Error: something went wrong while reading!\n\n";
@@ -231,6 +242,7 @@ inline void HDFReadSelect( const std::string Filename, const std::string ObjName
   HDF_Type = GetDataType<T>();
 
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
 
 
   //... save old error handler
@@ -273,7 +285,7 @@ inline void HDFReadSelect( const std::string Filename, const std::string ObjName
   //  H5Sselect_hyperslab( FilespaceID, H5S_SELECT_SET, offset, stride, count, block );
   H5Sselect_elements( HDF_DataspaceID, H5S_SELECT_SET, ii.size(), (const hsize_t *)&ii[0] );
 
-  H5Dread( HDF_DatasetID, HDF_Type, HDF_MemspaceID, HDF_DataspaceID, H5P_DEFAULT, &Data[0] );
+  HDF_CHECK_STATUS( H5Dread( HDF_DatasetID, HDF_Type, HDF_MemspaceID, HDF_DataspaceID, H5P_DEFAULT, &Data[0] ), "H5Dread", Filename );
   
   H5Sclose( HDF_DataspaceID );
   H5Sclose( HDF_MemspaceID );
@@ -291,6 +303,7 @@ inline void HDFReadVectorSelect( const std::string Filename, const std::string O
   HDF_Type = GetDataType<T>();
 
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
 
 
   //... save old error handler
@@ -365,7 +378,7 @@ inline void HDFReadVectorSelect( const std::string Filename, const std::string O
   Data.assign( block[0]*block[1], (T)0 );
   HDF_MemspaceID = H5Screate_simple( 2, &block[0], NULL );
 
-  H5Dread( HDF_DatasetID, HDF_Type, HDF_MemspaceID, HDF_DataspaceID, H5P_DEFAULT, &Data[0] );
+  HDF_CHECK_STATUS( H5Dread( HDF_DatasetID, HDF_Type, HDF_MemspaceID, HDF_DataspaceID, H5P_DEFAULT, &Data[0] ), "H5Dread", Filename );
   
 
   H5Sclose( HDF_DataspaceID );
@@ -388,6 +401,7 @@ inline void HDFReadVectorSlab( const std::string Filename, const std::string Obj
   hid_t Type =  GetDataType<T>();
   
   FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT );
+  HDF_CHECK_ID( FileID, "H5Fopen", Filename );
 
 
 
@@ -438,7 +452,7 @@ inline void HDFReadVectorSlab( const std::string Filename, const std::string Obj
   MemspaceID = H5Screate_simple( 2, block, NULL );
   H5Sselect_hyperslab( FilespaceID, H5S_SELECT_SET, offset, stride, count, block );
 
-  H5Dread( DatasetID, Type, MemspaceID, FilespaceID, H5P_DEFAULT, &Data[0] );
+  HDF_CHECK_STATUS( H5Dread( DatasetID, Type, MemspaceID, FilespaceID, H5P_DEFAULT, &Data[0] ), "H5Dread", Filename );
 
   H5Sclose( FilespaceID );
   H5Sclose( MemspaceID );
@@ -459,6 +473,7 @@ inline void HDFReadDatasetSlab( const std::string Filename, const std::string Ob
   hid_t Type =  GetDataType<T>();
   
   FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT );
+  HDF_CHECK_ID( FileID, "H5Fopen", Filename );
 
 
 
@@ -509,7 +524,7 @@ inline void HDFReadDatasetSlab( const std::string Filename, const std::string Ob
   MemspaceID = H5Screate_simple( 2, block, NULL );
   H5Sselect_hyperslab( FilespaceID, H5S_SELECT_SET, offset, stride, count, block );
 
-  H5Dread( DatasetID, Type, MemspaceID, FilespaceID, H5P_DEFAULT, &Data[0] );
+  HDF_CHECK_STATUS( H5Dread( DatasetID, Type, MemspaceID, FilespaceID, H5P_DEFAULT, &Data[0] ), "H5Dread", Filename );
 
   H5Sclose( FilespaceID );
   H5Sclose( MemspaceID );
@@ -538,6 +553,7 @@ inline void HDFReadGroupAttribute( const std::string Filename, const std::string
   //... attempt to open attribute
   
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
   HDF_GroupID = H5Gopen( HDF_FileID, GroupName.c_str() );
   HDF_AttributeID = H5Aopen_name( HDF_GroupID, ObjName.c_str() );
 
@@ -550,7 +566,7 @@ inline void HDFReadGroupAttribute( const std::string Filename, const std::string
   }
 
 
-  H5Aread( HDF_AttributeID, HDF_Type, &Data );
+  HDF_CHECK_STATUS( H5Aread( HDF_AttributeID, HDF_Type, &Data ), "H5Aread", Filename );
 
   //... restore previous error handler
   H5Eset_auto(old_func, old_client_data);
@@ -583,6 +599,7 @@ inline void HDFReadGroupAttribute( const std::string Filename, const std::string
   //... attempt to open attribute
 
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
   HDF_GroupID = H5Gopen( HDF_FileID, GroupName.c_str() );
   HDF_AttributeID = H5Aopen_name( HDF_GroupID, ObjName.c_str() );
 
@@ -612,7 +629,7 @@ inline void HDFReadGroupAttribute( const std::string Filename, const std::string
   Data.reserve( HDF_StorageSize );
   Data.assign( HDF_StorageSize, (T)1 );
 
-  H5Aread( HDF_AttributeID, HDF_Type, &Data[0] );
+  HDF_CHECK_STATUS( H5Aread( HDF_AttributeID, HDF_Type, &Data[0] ), "H5Aread", Filename );
 
   //... restore previous error handler
   H5Eset_auto(old_func, old_client_data);
@@ -637,6 +654,7 @@ inline void HDFWriteDataset( const std::string Filename, const std::string ObjNa
   hsize_t HDF_Dims;
 
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
 
   HDF_Type                = GetDataType<T>();
 
@@ -644,8 +662,9 @@ inline void HDFWriteDataset( const std::string Filename, const std::string ObjNa
   HDF_DataspaceID         = H5Screate_simple(1, &HDF_Dims, NULL);
   HDF_DatasetID           = H5Dcreate( HDF_FileID, ObjName.c_str(), HDF_Type,
                                        HDF_DataspaceID, H5P_DEFAULT );
-  H5Dwrite( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL,
-            H5P_DEFAULT, &Data[0] );
+  HDF_CHECK_ID( HDF_DatasetID, "H5Dcreate", Filename );
+  HDF_CHECK_STATUS( H5Dwrite( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL,
+            H5P_DEFAULT, &Data[0] ), "H5Dwrite", Filename );
   H5Dclose( HDF_DatasetID );
   H5Sclose( HDF_DataspaceID );
 
@@ -666,8 +685,10 @@ inline void HDFWriteGroupDataset( const std::string Filename, const std::string 
   hsize_t HDF_Dims;
 
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
   
   HDF_GroupID = H5Gopen( HDF_FileID, GrpName.c_str() );
+  HDF_CHECK_ID( HDF_GroupID, "H5Gopen", Filename );
 
   HDF_Type                = GetDataType<T>();
 
@@ -675,8 +696,9 @@ inline void HDFWriteGroupDataset( const std::string Filename, const std::string 
   HDF_DataspaceID         = H5Screate_simple(1, &HDF_Dims, NULL);
   HDF_DatasetID           = H5Dcreate( HDF_GroupID, ObjName.c_str(), HDF_Type,
                                        HDF_DataspaceID, H5P_DEFAULT );
-  H5Dwrite( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL,
-            H5P_DEFAULT, &Data[0] );
+  HDF_CHECK_ID( HDF_DatasetID, "H5Dcreate", Filename );
+  HDF_CHECK_STATUS( H5Dwrite( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL,
+            H5P_DEFAULT, &Data[0] ), "H5Dwrite", Filename );
   H5Dclose( HDF_DatasetID );
   H5Sclose( HDF_DataspaceID );
   
@@ -699,6 +721,7 @@ inline void HDFWriteDataset2D( const std::string Filename, const std::string Obj
   hsize_t HDF_Dims[2];
 
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
 
   HDF_Type                = GetDataType<T>();
 
@@ -707,6 +730,7 @@ inline void HDFWriteDataset2D( const std::string Filename, const std::string Obj
   HDF_DataspaceID         = H5Screate_simple(2, HDF_Dims, NULL);
   HDF_DatasetID           = H5Dcreate( HDF_FileID, ObjName.c_str(), HDF_Type,
                                        HDF_DataspaceID, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_DatasetID, "H5Dcreate", Filename );
 
   T *tmp = new T[HDF_Dims[0]*HDF_Dims[1]];
 
@@ -716,8 +740,8 @@ inline void HDFWriteDataset2D( const std::string Filename, const std::string Obj
       tmp[k++] = (Data[i])[j];
     }
 
-  H5Dwrite( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL,
-            H5P_DEFAULT, tmp );
+  HDF_CHECK_STATUS( H5Dwrite( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL,
+            H5P_DEFAULT, tmp ), "H5Dwrite", Filename );
 
   delete[] tmp;
 
@@ -740,6 +764,7 @@ inline void HDFWriteDataset3D( const std::string Filename, const std::string Obj
   hsize_t HDF_Dims[3];
 
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
 
   HDF_Type                = GetDataType<T>();
 
@@ -751,9 +776,10 @@ inline void HDFWriteDataset3D( const std::string Filename, const std::string Obj
   HDF_DataspaceID         = H5Screate_simple(3, HDF_Dims, NULL);
   HDF_DatasetID           = H5Dcreate( HDF_FileID, ObjName.c_str(), HDF_Type,
                                        HDF_DataspaceID, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_DatasetID, "H5Dcreate", Filename );
 
-  H5Dwrite( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL,
-            H5P_DEFAULT, &Data[0] );
+  HDF_CHECK_STATUS( H5Dwrite( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL,
+            H5P_DEFAULT, &Data[0] ), "H5Dwrite", Filename );
 
   H5Dclose( HDF_DatasetID );
   H5Sclose( HDF_DataspaceID );
@@ -766,8 +792,10 @@ template< typename T >
 struct HDFHyperslabWriter3Ds
 {
 	hid_t dset_id_, type_id_, file_id_;
+	std::string filename_;
 	
 	HDFHyperslabWriter3Ds( const std::string Filename, const std::string ObjName, size_t nd[3] )
+	: filename_( Filename )
 	{
 		hid_t filespace;
 		
@@ -775,10 +803,12 @@ struct HDFHyperslabWriter3Ds
 		
 		type_id_	= GetDataType<T>();
 		file_id_	= H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );
+		HDF_CHECK_ID( file_id_, "H5Fopen", Filename );
 		
 		//std::cerr << "creating filespace : 1 x " << nd[0] << " x " << nd[1] << " x " << nd[2] << std::endl;
 		filespace	= H5Screate_simple( 4, sizes, NULL );
 		dset_id_	= H5Dcreate( file_id_, ObjName.c_str(), type_id_, filespace, H5P_DEFAULT );
+		HDF_CHECK_ID( dset_id_, "H5Dcreate", Filename );
 		
 		H5Sclose(filespace);
 	}
@@ -803,7 +833,7 @@ struct HDFHyperslabWriter3Ds
 		
 		//herr_t status;
 		//status = 
-		H5Dwrite(dset_id_, type_id_, memspace, filespace, H5P_DEFAULT, reinterpret_cast<void*>(data));
+		HDF_CHECK_STATUS( H5Dwrite(dset_id_, type_id_, memspace, filespace, H5P_DEFAULT, reinterpret_cast<void*>(data)), "H5Dwrite", filename_ );
 		H5Sclose(filespace);
 		H5Sclose(memspace);
 	}
@@ -824,6 +854,7 @@ inline void HDFWriteDataset3Ds( const std::string Filename, const std::string Ob
 	hsize_t HDF_Dims[4];
 	
 	HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );
+	HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
 	
 	HDF_Type                = GetDataType<T>();
 	
@@ -836,9 +867,10 @@ inline void HDFWriteDataset3Ds( const std::string Filename, const std::string Ob
 	HDF_DataspaceID         = H5Screate_simple(4, HDF_Dims, NULL);
 	HDF_DatasetID           = H5Dcreate( HDF_FileID, ObjName.c_str(), HDF_Type,
 										HDF_DataspaceID, H5P_DEFAULT );
+	HDF_CHECK_ID( HDF_DatasetID, "H5Dcreate", Filename );
 	
-	H5Dwrite( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL,
-			 H5P_DEFAULT, &Data[0] );
+	HDF_CHECK_STATUS( H5Dwrite( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL,
+			 H5P_DEFAULT, &Data[0] ), "H5Dwrite", Filename );
 	
 	H5Dclose( HDF_DatasetID );
 	H5Sclose( HDF_DataspaceID );
@@ -862,6 +894,7 @@ inline void HDFWriteDatasetVector( const std::string Filename, const std::string
   //  hsize_t HDF_Dims;
 
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
 
   HDF_Type                = GetDataType<T>();
 
@@ -877,8 +910,9 @@ inline void HDFWriteDatasetVector( const std::string Filename, const std::string
   HDF_DataspaceID         = H5Screate_simple(2, HDF_Dims, NULL);
   HDF_DatasetID           = H5Dcreate( HDF_FileID, ObjName.c_str(), H5T_NATIVE_FLOAT,
                                        HDF_DataspaceID, H5P_DEFAULT );
-  H5Dwrite( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL,
-            H5P_DEFAULT, &Data[0] );
+  HDF_CHECK_ID( HDF_DatasetID, "H5Dcreate", Filename );
+  HDF_CHECK_STATUS( H5Dwrite( HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL,
+            H5P_DEFAULT, &Data[0] ), "H5Dwrite", Filename );
   H5Dclose( HDF_DatasetID );
   H5Sclose( HDF_DataspaceID );
 
@@ -890,7 +924,9 @@ inline void HDFCreateGroup( const std::string Filename, const std::string GroupN
 	hid_t HDF_FileID, HDF_GroupID;
 
 	HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );
+	HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
 	HDF_GroupID = H5Gcreate( HDF_FileID, GroupName.c_str(), 0 );
+	HDF_CHECK_ID( HDF_GroupID, "H5Gcreate", Filename );
 	H5Gclose( HDF_GroupID );
 	H5Fclose( HDF_FileID );
 
@@ -901,8 +937,11 @@ inline void HDFCreateSubGroup( const std::string Filename, const std::string Sup
 	hid_t HDF_FileID, HDF_GroupID, HDF_SuperGroupID;
 
 	HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );
+	HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
   HDF_SuperGroupID = H5Gopen( HDF_FileID, SuperGroupName.c_str() );
+  HDF_CHECK_ID( HDF_SuperGroupID, "H5Gopen", Filename );
 	HDF_GroupID = H5Gcreate( HDF_SuperGroupID, GroupName.c_str(), 0 );
+	HDF_CHECK_ID( HDF_GroupID, "H5Gcreate", Filename );
 	H5Gclose( HDF_GroupID );
   H5Gclose( HDF_SuperGroupID );
 	H5Fclose( HDF_FileID );
@@ -926,11 +965,14 @@ inline void HDFWriteGroupAttribute( const std::string Filename, const std::strin
 
  
  HDF_FileID      = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );  
+ HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
  HDF_GroupID     = H5Gopen( HDF_FileID, GroupName.c_str() );  
+ HDF_CHECK_ID( HDF_GroupID, "H5Gopen", Filename );
  HDF_DataspaceID = H5Screate_simple(1, &HDF_Dims, NULL);
 
  HDF_AttributeID = H5Acreate(HDF_GroupID, ObjName.c_str(), HDF_DatatypeID, HDF_DataspaceID, H5P_DEFAULT);  
- H5Awrite( HDF_AttributeID, HDF_DatatypeID, &Data[0] );  
+ HDF_CHECK_ID( HDF_AttributeID, "H5Acreate", Filename );
+ HDF_CHECK_STATUS( H5Awrite( HDF_AttributeID, HDF_DatatypeID, &Data[0] ), "H5Awrite", Filename );
  H5Aclose( HDF_AttributeID );  
  H5Sclose( HDF_DataspaceID );  
  H5Gclose( HDF_GroupID );  
@@ -954,11 +996,14 @@ inline void HDFWriteDatasetAttribute( const std::string Filename, const std::str
 	
 	
 	HDF_FileID      = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );  
+	HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
 	HDF_DatasetID   = H5Dopen( HDF_FileID, DatasetName.c_str() );  
+	HDF_CHECK_ID( HDF_DatasetID, "H5Dopen", Filename );
 	HDF_DataspaceID = H5Screate_simple(1, &HDF_Dims, NULL);
 	
 	HDF_AttributeID = H5Acreate(HDF_DatasetID, ObjName.c_str(), HDF_DatatypeID, HDF_DataspaceID, H5P_DEFAULT);  
-	H5Awrite( HDF_AttributeID, HDF_DatatypeID, &Data[0] );  
+	HDF_CHECK_ID( HDF_AttributeID, "H5Acreate", Filename );
+	HDF_CHECK_STATUS( H5Awrite( HDF_AttributeID, HDF_DatatypeID, &Data[0] ), "H5Awrite", Filename );
 	H5Aclose( HDF_AttributeID );  
 	H5Sclose( HDF_DataspaceID );  
 	H5Dclose( HDF_DatasetID );  
@@ -983,11 +1028,14 @@ Data )
   
   
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
   HDF_GroupID = H5Gopen( HDF_FileID, GroupName.c_str() );
+  HDF_CHECK_ID( HDF_GroupID, "H5Gopen", Filename );
   HDF_DataspaceID         = H5Screate(H5S_SCALAR);
   HDF_AttributeID         = H5Acreate(HDF_GroupID, ObjName.c_str(), HDF_DatatypeID,
                                       HDF_DataspaceID, H5P_DEFAULT);
-  H5Awrite( HDF_AttributeID, HDF_DatatypeID, &Data );
+  HDF_CHECK_ID( HDF_AttributeID, "H5Acreate", Filename );
+  HDF_CHECK_STATUS( H5Awrite( HDF_AttributeID, HDF_DatatypeID, &Data ), "H5Awrite", Filename );
   H5Aclose( HDF_AttributeID );
   H5Sclose( HDF_DataspaceID );
   H5Gclose( HDF_GroupID );
@@ -1010,11 +1058,14 @@ inline void HDFWriteDatasetAttribute( const std::string Filename, const std::str
 	
 	
 	HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );
+	HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
 	HDF_DatasetID = H5Dopen( HDF_FileID, DatasetName.c_str() );
+	HDF_CHECK_ID( HDF_DatasetID, "H5Dopen", Filename );
 	HDF_DataspaceID         = H5Screate(H5S_SCALAR);
 	HDF_AttributeID         = H5Acreate(HDF_DatasetID, ObjName.c_str(), HDF_DatatypeID,
 										HDF_DataspaceID, H5P_DEFAULT);
-	H5Awrite( HDF_AttributeID, HDF_DatatypeID, &Data );
+	HDF_CHECK_ID( HDF_AttributeID, "H5Acreate", Filename );
+	HDF_CHECK_STATUS( H5Awrite( HDF_AttributeID, HDF_DatatypeID, &Data ), "H5Awrite", Filename );
 	H5Aclose( HDF_AttributeID );
 	H5Sclose( HDF_DataspaceID );
 	H5Dclose( HDF_DatasetID );
@@ -1039,14 +1090,18 @@ Data )
   
   
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
   std::cerr << "opening " << GroupName.c_str() << std::endl;
   HDF_GroupID = H5Gopen( HDF_FileID, GroupName.c_str() );
+  HDF_CHECK_ID( HDF_GroupID, "H5Gopen", Filename );
   std::cerr << "opening " << SubGroupName.c_str() << std::endl;
   HDF_SubGroupID = H5Gopen( HDF_GroupID, SubGroupName.c_str() );
+  HDF_CHECK_ID( HDF_SubGroupID, "H5Gopen", Filename );
   HDF_DataspaceID         = H5Screate(H5S_SCALAR);
   HDF_AttributeID         = H5Acreate(HDF_SubGroupID, ObjName.c_str(), HDF_DatatypeID,
                                       HDF_DataspaceID, H5P_DEFAULT);
-  H5Awrite( HDF_AttributeID, HDF_DatatypeID, &Data );
+  HDF_CHECK_ID( HDF_AttributeID, "H5Acreate", Filename );
+  HDF_CHECK_STATUS( H5Awrite( HDF_AttributeID, HDF_DatatypeID, &Data ), "H5Awrite", Filename );
   H5Aclose( HDF_AttributeID );
   H5Sclose( HDF_DataspaceID );
   H5Gclose( HDF_SubGroupID );
@@ -1071,11 +1126,14 @@ inline void HDFWriteGroupAttribute<std::string>( const std::string Filename, con
   H5Tset_strpad(HDF_DatatypeID, H5T_STR_NULLPAD);
   
   HDF_FileID = H5Fopen( Filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT );
+  HDF_CHECK_ID( HDF_FileID, "H5Fopen", Filename );
   HDF_GroupID = H5Gopen( HDF_FileID, GroupName.c_str() );
+  HDF_CHECK_ID( HDF_GroupID, "H5Gopen", Filename );
   HDF_DataspaceID         = H5Screate(H5S_SCALAR);
   HDF_AttributeID         = H5Acreate(HDF_GroupID, ObjName.c_str(), HDF_DatatypeID,
                                       HDF_DataspaceID, H5P_DEFAULT);
-  H5Awrite( HDF_AttributeID, HDF_DatatypeID, Data.c_str() );
+  HDF_CHECK_ID( HDF_AttributeID, "H5Acreate", Filename );
+  HDF_CHECK_STATUS( H5Awrite( HDF_AttributeID, HDF_DatatypeID, Data.c_str() ), "H5Awrite", Filename );
   H5Aclose( HDF_AttributeID );
   H5Sclose( HDF_DataspaceID );
   H5Gclose( HDF_GroupID );

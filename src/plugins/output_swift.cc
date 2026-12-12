@@ -74,14 +74,17 @@ protected:
       }
 
       HDF_FileID = H5Fopen(filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
+      HDF_CHECK_ID(HDF_FileID, "H5Fopen", filename);
       HDF_GroupID = H5Gopen(HDF_FileID, GrpName.str().c_str());
+      HDF_CHECK_ID(HDF_GroupID, "H5Gopen", filename);
 
       HDF_Type = GetDataType<T>();
       HDF_DataspaceID = H5Screate_simple(1, &HDF_Dims, NULL);
       HDF_DatasetID = H5Dcreate(HDF_GroupID, fieldName.c_str(), HDF_Type, HDF_DataspaceID, H5P_DEFAULT);
+      HDF_CHECK_ID(HDF_DatasetID, "H5Dcreate", filename);
 
       // write and close
-      H5Dwrite(HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL, H5P_DEFAULT, &data[offset]);
+      HDF_CHECK_STATUS(H5Dwrite(HDF_DatasetID, HDF_Type, H5S_ALL, H5S_ALL, H5P_DEFAULT, &data[offset]), "H5Dwrite", filename);
 
       H5Dclose(HDF_DatasetID);
       H5Sclose(HDF_DataspaceID);
@@ -118,7 +121,9 @@ protected:
       }
 
       HDF_FileID = H5Fopen(filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
+      HDF_CHECK_ID(HDF_FileID, "H5Fopen", filename);
       HDF_GroupID = H5Gopen(HDF_FileID, GrpName.str().c_str());
+      HDF_CHECK_ID(HDF_GroupID, "H5Gopen", filename);
 
       HDF_Type = GetDataType<T>();
       HDF_Dims[1] = 3;
@@ -127,6 +132,7 @@ protected:
       if (!(H5Lexists(HDF_GroupID, fieldName.c_str(), H5P_DEFAULT))) {
         HDF_DataspaceID = H5Screate_simple(2, HDF_Dims, NULL);
         HDF_DatasetID = H5Dcreate(HDF_GroupID, fieldName.c_str(), HDF_Type, HDF_DataspaceID, H5P_DEFAULT);
+        HDF_CHECK_ID(HDF_DatasetID, "H5Dcreate", filename);
 
         H5Sclose(HDF_DataspaceID);
         H5Dclose(HDF_DatasetID);
@@ -144,15 +150,16 @@ protected:
       count[0] = HDF_Dims[0]; // set size in the first dimension (num particles of this type)
 
       HDF_DatasetID = H5Dopen(HDF_GroupID, fieldName.c_str());
+      HDF_CHECK_ID(HDF_DatasetID, "H5Dopen", filename);
       HDF_DataspaceID = H5Dget_space(HDF_DatasetID);
 
       H5Sselect_hyperslab(HDF_DataspaceID, H5S_SELECT_SET, offset, stride, count, NULL);
 
       // write (or read) and close
       if (readFlag)
-        H5Dread(HDF_DatasetID, HDF_Type, HDF_MemoryspaceID, HDF_DataspaceID, H5P_DEFAULT, &data[w_offset]);
+        HDF_CHECK_STATUS(H5Dread(HDF_DatasetID, HDF_Type, HDF_MemoryspaceID, HDF_DataspaceID, H5P_DEFAULT, &data[w_offset]), "H5Dread", filename);
       else
-        H5Dwrite(HDF_DatasetID, HDF_Type, HDF_MemoryspaceID, HDF_DataspaceID, H5P_DEFAULT, &data[w_offset]);
+        HDF_CHECK_STATUS(H5Dwrite(HDF_DatasetID, HDF_Type, HDF_MemoryspaceID, HDF_DataspaceID, H5P_DEFAULT, &data[w_offset]), "H5Dwrite", filename);
 
       H5Dclose(HDF_DatasetID);
       H5Gclose(HDF_GroupID);

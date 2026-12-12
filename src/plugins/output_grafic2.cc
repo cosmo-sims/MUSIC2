@@ -153,6 +153,7 @@ protected:
 
 			// write mask
 			snprintf(ff, 256, "%s/level_%03d/ic_refmap", fname_.c_str(), gh.levelmax());
+			std::string fname_refmap(ff), fname_metals;
 			std::ofstream ofs(ff, std::ios::binary | std::ios::trunc);
 			write_file_header(ofs, gh.levelmax(), gh);
 
@@ -161,6 +162,7 @@ protected:
 			if (passive_variable_value_ > 0.0f)
 			{
 				snprintf(ff, 256, "%s/level_%03d/ic_pvar_%05d", fname_.c_str(), gh.levelmax(), passive_variable_index_);
+				fname_metals = ff;
 				ofs_metals.open(ff, std::ios::binary | std::ios::trunc);
 				write_file_header(ofs_metals, gh.levelmax(), gh);
 			}
@@ -191,6 +193,14 @@ protected:
 					ofs_metals.write(reinterpret_cast<char *>(&block[0]), blksize);
 					ofs_metals.write(reinterpret_cast<char *>(&blksize), sizeof(unsigned));
 				}
+			}
+
+			ofs.close();
+			check_output_stream(ofs, fname_refmap);
+			if (passive_variable_value_ > 0.0f)
+			{
+				ofs_metals.close();
+				check_output_stream(ofs_metals, fname_metals);
 			}
 		}
 
@@ -229,6 +239,7 @@ protected:
 			music::ilog.Print("%f of cells on level %d are refined", (double)nref / (n1c * n2c * n3c), ilevel);
 
 			snprintf(ff, 256, "%s/level_%03d/ic_refmap", fname_.c_str(), ilevel);
+			std::string fname_refmap(ff), fname_metals;
 			std::ofstream ofs(ff, std::ios::binary | std::ios::trunc);
 			write_file_header(ofs, ilevel, gh);
 
@@ -236,6 +247,7 @@ protected:
 			if (passive_variable_value_ > 0.0f)
 			{
 				snprintf(ff, 256, "%s/level_%03d/ic_pvar_%05d", fname_.c_str(), ilevel, passive_variable_index_);
+				fname_metals = ff;
 				ofs_metals.open(ff, std::ios::binary | std::ios::trunc);
 				write_file_header(ofs_metals, ilevel, gh);
 			}
@@ -268,6 +280,14 @@ protected:
 				}
 			}
 
+			ofs.close();
+			check_output_stream(ofs, fname_refmap);
+			if (passive_variable_value_ > 0.0f)
+			{
+				ofs_metals.close();
+				check_output_stream(ofs_metals, fname_metals);
+			}
+
 			data.swap(data_coarse);
 		}
 	}
@@ -277,6 +297,7 @@ protected:
 		//... also write the refinement options to a dummy namelist file
 		char ff[256];
 		snprintf(ff, 256, "%s/ramses.nml", fname_.c_str());
+		std::string fname_nml(ff);
 
 		std::ofstream ofst(ff, std::ios::trunc);
 
@@ -353,6 +374,9 @@ protected:
 				 << "interpol_type=0\n"
 				 << "/\n\n";
 
+		ofst.close();
+		check_output_stream(ofst, fname_nml);
+
 		music::ilog.Print("The grafic2 output plug-in wrote the grid data to a partial");
 		music::ilog.Print("   RAMSES namelist file \'%s\'", fname_.c_str());
 	}
@@ -362,6 +386,7 @@ protected:
 		//... also write the refinement options to a dummy namelist file
 		char ff[256];
 		snprintf(ff, 256, "%s/ramses.nml", fname_.c_str());
+		std::string fname_nml(ff);
 
 		std::ofstream ofst(ff, std::ios::trunc);
 
@@ -438,6 +463,9 @@ protected:
 			ofst << "\n/\n";
 		}
 
+		ofst.close();
+		check_output_stream(ofst, fname_nml);
+
 		snprintf(ff, 256, "%s/ramses.nml", fname_.c_str());
 		std::cout << " - The grafic2 output plug-in wrote the grid data to a partial\n"
 							<< "   RAMSES namelist file \'" << ff << "\'\n";
@@ -448,13 +476,14 @@ public:
 			: output_plugin(cf)
 	{
 		// create directory structure
+		// (remove() only succeeds for a file or an empty directory of that name; its failure is not an error)
 		remove(fname_.c_str());
-		mkdir(fname_.c_str(), 0777);
+		make_output_directory(fname_);
 		for (unsigned ilevel = levelmin_; ilevel <= levelmax_; ++ilevel)
 		{
 			char fp[256];
 			snprintf(fp,256, "%s/level_%03d", fname_.c_str(), ilevel);
-			mkdir(fp, 0777);
+			make_output_directory(fp);
 		}
 
 		bhavehydro_ = cf.get_value<bool>("setup", "baryons");
@@ -481,6 +510,8 @@ public:
 
 			write_file_header(ofs, ilevel, gh);
 			write_sliced_array(ofs, ilevel, gh, boxlength);
+			ofs.close();
+			check_output_stream(ofs, ff);
 		}
 	}
 
@@ -499,6 +530,8 @@ public:
 
 			write_file_header(ofs, ilevel, gh);
 			write_sliced_array(ofs, ilevel, gh, boxlength);
+			ofs.close();
+			check_output_stream(ofs, ff);
 		}
 	}
 
@@ -517,6 +550,8 @@ public:
 
 			write_file_header(ofs, ilevel, gh);
 			write_sliced_array(ofs, ilevel, gh, boxlength);
+			ofs.close();
+			check_output_stream(ofs, ff);
 		}
 	}
 
@@ -532,6 +567,8 @@ public:
 
 			write_file_header(ofs, ilevel, gh);
 			write_sliced_array(ofs, ilevel, gh);
+			ofs.close();
+			check_output_stream(ofs, ff);
 		}
 	}
 

@@ -243,6 +243,7 @@ protected:
 		ofs.write((char *)&this_header.extras, sizeof(this_header.extras));
 		ofs.write((char *)&blksize, sizeof(int));
 		ofs.close();
+		check_output_stream(ofs, partfname);
 		music::ilog.Print("ART : done writing header file.");
 	}
 
@@ -262,6 +263,7 @@ protected:
 		ofs.write((char *)&this_ptf, sizeof(ptf));
 		ofs.write((char *)&blksize, sizeof(int));
 		ofs.close();
+		check_output_stream(ofs, partfname);
 		music::ilog.Print("ART : done writing pt file.");
 	}
 
@@ -300,12 +302,12 @@ protected:
 
 		// generate all temp file names
 		char fnx[256], fny[256], fnz[256], fnvx[256], fnvy[256], fnvz[256];
-		snprintf(fnx,  256, "___ic_temp_%05d.bin", 100 * id_dm_pos + 0);
-		snprintf(fny,  256, "___ic_temp_%05d.bin", 100 * id_dm_pos + 1);
-		snprintf(fnz,  256, "___ic_temp_%05d.bin", 100 * id_dm_pos + 2);
-		snprintf(fnvx, 256, "___ic_temp_%05d.bin", 100 * id_dm_vel + 0);
-		snprintf(fnvy, 256, "___ic_temp_%05d.bin", 100 * id_dm_vel + 1);
-		snprintf(fnvz, 256, "___ic_temp_%05d.bin", 100 * id_dm_vel + 2);
+		snprintf(fnx,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_dm_pos + 0);
+		snprintf(fny,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_dm_pos + 1);
+		snprintf(fnz,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_dm_pos + 2);
+		snprintf(fnvx, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_dm_vel + 0);
+		snprintf(fnvy, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_dm_vel + 1);
+		snprintf(fnvz, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_dm_vel + 2);
 
 		// create buffers for temporary data
 		T_store *tmp1, *tmp2, *tmp3, *tmp4, *tmp5, *tmp6;
@@ -385,6 +387,7 @@ protected:
 		ifs_vy.close();
 		ifs_vz.close();
 		ofs.close();
+		check_output_stream(ofs, partfname);
 
 		// clean up temp files
 		unlink(fnx);
@@ -420,12 +423,12 @@ protected:
 
 		// generate all temp file names
 		char fnx[256], fny[256], fnz[256], fnvx[256], fnvy[256], fnvz[256];
-		snprintf(fnx,  256, "___ic_temp_%05d.bin", 100 * id_gas_pos + 0);
-		snprintf(fny,  256, "___ic_temp_%05d.bin", 100 * id_gas_pos + 1);
-		snprintf(fnz,  256, "___ic_temp_%05d.bin", 100 * id_gas_pos + 2);
-		snprintf(fnvx, 256, "___ic_temp_%05d.bin", 100 * id_gas_vel + 0);
-		snprintf(fnvy, 256, "___ic_temp_%05d.bin", 100 * id_gas_vel + 1);
-		snprintf(fnvz, 256, "___ic_temp_%05d.bin", 100 * id_gas_vel + 2);
+		snprintf(fnx,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_gas_pos + 0);
+		snprintf(fny,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_gas_pos + 1);
+		snprintf(fnz,  256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_gas_pos + 2);
+		snprintf(fnvx, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_gas_vel + 0);
+		snprintf(fnvy, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_gas_vel + 1);
+		snprintf(fnvz, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_gas_vel + 2);
 
 		// create buffers for temporary data
 		T_store *tmp1, *tmp2, *tmp3, *tmp4, *tmp5, *tmp6;
@@ -505,6 +508,7 @@ protected:
 		ifs_vy.close();
 		ifs_vz.close();
 		ofs.close();
+		check_output_stream(ofs, partfname);
 
 		// clean up temp files
 		unlink(fnx);
@@ -535,8 +539,7 @@ public:
 	explicit art_output_plugin(config_file &cf)
 			: output_plugin(cf)
 	{
-		if (mkdir(fname_.c_str(), 0777))
-			;
+		make_output_directory(fname_);
 
 		do_baryons_ = cf.get_value_safe<bool>("setup", "baryons", false);
 		// We need to say that we want to do SPH for baryons
@@ -645,7 +648,7 @@ public:
 		double xfac = (double)header_.NGRIDC;
 
 		char temp_fname[256];
-		snprintf(temp_fname, 256, "___ic_temp_%05d.bin", 100 * id_dm_pos + coord);
+		snprintf(temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_dm_pos + coord);
 		std::ofstream ofs_temp(temp_fname, std::ios::binary | std::ios::trunc);
 
 		size_t blksize = sizeof(T_store) * nptot;
@@ -692,6 +695,7 @@ public:
 			throw std::runtime_error("I/O error while writing temporary file for positions");
 
 		ofs_temp.close();
+		check_output_stream(ofs_temp, temp_fname);
 	}
 
 	void write_dm_velocity(int coord, const grid_hierarchy &gh)
@@ -709,7 +713,7 @@ public:
 		double vfac = (header_.aexpN * header_.NGRIDC) / (100.0);
 
 		char temp_fname[256];
-		snprintf(temp_fname, 256, "___ic_temp_%05d.bin", 100 * id_dm_vel + coord);
+		snprintf(temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_dm_vel + coord);
 		std::ofstream ofs_temp(temp_fname, std::ios::binary | std::ios::trunc);
 
 		size_t blksize = sizeof(T_store) * nptot;
@@ -749,6 +753,7 @@ public:
 			throw std::runtime_error("I/O error while writing temporary file for DM velocities");
 
 		ofs_temp.close();
+		check_output_stream(ofs_temp, temp_fname);
 	}
 
 	void write_dm_density(const grid_hierarchy &gh)
@@ -772,7 +777,7 @@ public:
 		double xfac = (double)header_.NGRIDC;
 
 		char temp_fname[256];
-		snprintf(temp_fname, 256, "___ic_temp_%05d.bin", 100 * id_gas_pos + coord);
+		snprintf(temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_gas_pos + coord);
 		std::ofstream ofs_temp(temp_fname, std::ios::binary | std::ios::trunc);
 
 		size_t blksize = sizeof(T_store) * nptot;
@@ -818,6 +823,7 @@ public:
 			throw std::runtime_error("I/O error while writing temporary file for gas positions");
 
 		ofs_temp.close();
+		check_output_stream(ofs_temp, temp_fname);
 	}
 
 	void write_gas_velocity(int coord, const grid_hierarchy &gh)
@@ -836,7 +842,7 @@ public:
 		double vfac = (header_.aexpN * header_.NGRIDC) / (100.0);
 
 		char temp_fname[256];
-		snprintf(temp_fname, 256, "___ic_temp_%05d.bin", 100 * id_gas_vel + coord);
+		snprintf(temp_fname, 256, "___ic_temp_%ld_%05d.bin", music_run_id(), 100 * id_gas_vel + coord);
 		std::ofstream ofs_temp(temp_fname, std::ios::binary | std::ios::trunc);
 
 		size_t blksize = sizeof(T_store) * nptot;
@@ -876,6 +882,7 @@ public:
 			throw std::runtime_error("I/O error while writing temporary file for gas velocities");
 
 		ofs_temp.close();
+		check_output_stream(ofs_temp, temp_fname);
 	}
 
 	void write_gas_density(const grid_hierarchy &gh)

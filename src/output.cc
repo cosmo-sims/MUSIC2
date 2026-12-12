@@ -15,8 +15,42 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+#include <unistd.h>
+#include <glob.h>
+#include <sys/stat.h>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+
 #include "output.hh"
 
+long music_run_id()
+{
+	return (long)getpid();
+}
+
+void remove_temp_files()
+{
+	char pattern[128];
+	snprintf(pattern, 128, "___ic_temp_%ld_*.bin", music_run_id());
+	glob_t g = glob_t();
+	if (glob(pattern, 0, NULL, &g) == 0)
+	{
+		for (size_t i = 0; i < g.gl_pathc; ++i)
+			unlink(g.gl_pathv[i]);
+	}
+	globfree(&g);
+}
+
+void make_output_directory( const std::string& dirname )
+{
+	if( mkdir( dirname.c_str(), 0777 ) != 0 && errno != EEXIST )
+	{
+		int err = errno;
+		music::elog.Print("Could not create output directory \'%s\': %s", dirname.c_str(), strerror(err));
+		throw std::runtime_error(std::string("Could not create output directory \'") + dirname + "\': " + strerror(err));
+	}
+}
 
 std::map< std::string, output_plugin_creator *>& 
 get_output_plugin_map()

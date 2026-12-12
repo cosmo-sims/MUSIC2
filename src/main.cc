@@ -536,6 +536,8 @@ int main(int argc, const char *argv[])
 
 #if defined(NDEBUG)
 	music::logger::set_level(music::log_level::info);
+	//... user-level messages (config dump, grid structure, progress) go to the log file only
+	music::logger::set_file_level(music::log_level::user);
 #else
 	music::logger::set_level(music::log_level::debug);
 #endif
@@ -585,12 +587,24 @@ int main(int argc, const char *argv[])
 	//... init multi-threading
 	//------------------------------------------------------------------------------
 	CONFIG::FFTW_threads_ok = FFTW_API(init_threads)();
-	CONFIG::num_threads = cf.get_value_safe<unsigned>("execution", "NumThreads",std::thread::hardware_concurrency());
+	if (cf.contains_key("execution", "NumThreads"))
+	{
+		const int nthreads = cf.get_value<int>("execution", "NumThreads");
+		if (nthreads < 1)
+		{
+			music::elog << "execution/NumThreads must be >= 1, got " << nthreads << std::endl;
+			throw std::runtime_error("Invalid value for execution/NumThreads");
+		}
+		CONFIG::num_threads = nthreads;
+		omp_set_num_threads(nthreads);
+	}
+	else
+		CONFIG::num_threads = omp_get_max_threads();
 
-	// use NumThreads for OpenMP
-#if defined(_OPENMP)
-	omp_set_num_threads(CONFIG::num_threads);
-#endif
+	if (cf.contains_section("constraints"))
+	{
+		music::wlog << "The [constraints] section is ignored: constrained realisations are not supported." << std::endl;
+	}
 
 	music::ilog << "-------------------------------------------------------------------------------" << std::endl;
 	output_system_info();
@@ -606,6 +620,28 @@ int main(int argc, const char *argv[])
 
 	if (lbase == lmax && !force_shift)
 		cf.insert_value("setup", "no_shift", "yes");
+
+	if (lbase > lmax)
+	{
+		music::elog << "setup/levelmin (" << lbase << ") must not exceed setup/levelmax (" << lmax << ")." << std::endl;
+		throw std::runtime_error("levelmin > levelmax");
+	}
+
+	if (lbaseTF > lmax)
+	{
+		music::elog << "setup/levelmin_TF (" << lbaseTF << ") must not exceed setup/levelmax (" << lmax << ")." << std::endl;
+		throw std::runtime_error("levelmin_TF > levelmax");
+	}
+
+	//... convolution_margin: -1 (use half the grid size) or a positive even number of cells
+	{
+		const int margin = cf.get_value_safe<int>("setup", "convolution_margin", 4);
+		if (margin != -1 && (margin <= 0 || margin % 2 != 0))
+		{
+			music::elog << "setup/convolution_margin must be -1 or a positive even number, got " << margin << "." << std::endl;
+			throw std::runtime_error("Invalid value for setup/convolution_margin");
+		}
+	}
 
 	if (lbaseTF < lbase)
 	{
@@ -635,7 +671,7 @@ int main(int argc, const char *argv[])
 	//... initialize cosmology
 	//------------------------------------------------------------------------------
 	bool
-			do_baryons = cf.get_value<bool>("setup", "baryons"),
+			do_baryons = cf.get_value_safe<bool>("setup", "baryons", false),
 			do_2LPT = cf.get_value_safe<bool>("setup", "use_2LPT", false),
 			do_LLA = cf.get_value_safe<bool>("setup", "use_LLA", false),
 			do_counter_mode = cf.get_value_safe<bool>("setup", "zero_zoom_velocity", false);
@@ -658,7 +694,13 @@ int main(int argc, const char *argv[])
 	// }
 	double cosmo_pnorm = the_cosmo_calc->cosmo_param_["pnorm"];
 	//... directly use the normalisation via a parameter rather than the calculated one
-	cosmo_pnorm = cf.get_value_safe<double>("setup", "force_pnorm", cosmo_pnorm);
+	if (cf.contains_key("setup", "force_pnorm"))
+	{
+		cosmo_pnorm = cf.get_value<double>("setup", "force_pnorm");
+		//... applies to the calculator itself, so that all convolution kernels and amplitudes use it
+		the_cosmo_calc->set_pnorm(cosmo_pnorm);
+		music::wlog << "Using setup/force_pnorm = " << cosmo_pnorm << " instead of the computed normalisation." << std::endl;
+	}
 
 	double vfac2lpt = 1.0;
 

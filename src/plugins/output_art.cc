@@ -613,7 +613,7 @@ public:
 		}
 		header_.extras[13] = cf.get_value_safe<double>("cosmology", "Omega_b", 0.0);
 		header_.extras[14] = cf.get_value<double>("cosmology", "sigma_8");
-		header_.extras[15] = cf.get_value<double>("cosmology", "nspec"); //Slope of the Power spectrum
+		header_.extras[15] = cf.contains_key("cosmology", "n_s") ? cf.get_value<double>("cosmology", "n_s") : cf.get_value<double>("cosmology", "nspec"); //Slope of the Power spectrum
 		header_.extras[79] = cf.get_value<double>("setup", "boxlength");
 
 		music::ilog.Print("ART : done header info.");

@@ -33,13 +33,23 @@ protected:
   //! store the white noise fields in memory or on disk
   void store_rnd(int ilevel, rng *prng);
 
+  //! checks that the white noise files needed for a restart exist and match the grid structure
+  void check_restart_files(void);
+
 public:
   explicit RNG_music(config_file &cf) : RNG_plugin(cf), initialized_(false) 
   {
     pcf_->insert_value("setup","fourier_splicing","true");
   }
 
-  ~RNG_music() {}
+  ~RNG_music()
+  {
+    for (auto &p : mem_cache_)
+    {
+      delete p;
+      p = NULL;
+    }
+  }
 
   bool is_multiscale() const { return true; }
 
@@ -50,6 +60,12 @@ public:
     levelmax_ = prefh_->levelmax();
 
     ran_cube_size_ = pcf_->get_value_safe<unsigned>("random", "cubesize", DEF_RAN_CUBE_SIZE);
+    if (ran_cube_size_ == 0 || (ran_cube_size_ & (ran_cube_size_ - 1)) != 0)
+    {
+      //... all level resolutions are powers of two, a cube size that does not divide them makes the noise periodic
+      music::elog.Print("[random]/cubesize = %u must be a power of two.", ran_cube_size_);
+      throw std::runtime_error("Invalid value for random/cubesize");
+    }
     disk_cached_ = pcf_->get_value_safe<bool>("random", "disk_cached", true);
     restart_ = pcf_->get_value_safe<bool>("random", "restart", false);
 
@@ -70,6 +86,10 @@ public:
     {
       //... compute the actual random numbers
       compute_random_numbers();
+    }
+    else
+    {
+      check_restart_files();
     }
 
     initialized_ = true;
@@ -144,6 +164,12 @@ void RNG_music::parse_random_parameters(void)
 
 void RNG_music::compute_random_numbers(void)
 {
+  if (levelmin_seed_ < 0)
+  {
+    music::elog.Print("No random seed given: need at least one [random]/seed[N] (or a white noise file name).");
+    throw std::runtime_error("No random seed given in [random]");
+  }
+
   bool rndsign = pcf_->get_value_safe<bool>("random", "grafic_sign", false);
   bool bUseNGenIC = pcf_->get_value_safe<bool>("random","coarse_ngenic",false);
 
@@ -579,7 +605,10 @@ void RNG_music::fill_grid(int ilevel, DensityGrid<real_t> &A)
     music::ilog.Print("Copying white noise from memory cache...");
 
     if (mem_cache_[ilevel - levelmin_] == NULL)
-      music::elog.Print("Tried to access mem-cached random numbers for level %d. But these are not available!\n", ilevel);
+    {
+      music::elog.Print("Tried to access mem-cached random numbers for level %d. But these are not available!", ilevel);
+      throw std::runtime_error("Mem-cached random numbers are not available");
+    }
 
     int nx(A.size(0)), ny(A.size(1)), nz(A.size(2));
 
@@ -596,9 +625,56 @@ void RNG_music::fill_grid(int ilevel, DensityGrid<real_t> &A)
         for (int k = 0; k < nz; ++k)
           A(i, j, k) = (*mem_cache_[ilevel - levelmin_])[((size_t)i * ny + (size_t)j) * nz + (size_t)k];
 
-    std::vector<real_t>().swap(*mem_cache_[ilevel - levelmin_]);
-    delete mem_cache_[ilevel - levelmin_];
-    mem_cache_[ilevel - levelmin_] = NULL;
+    //... the cache is kept (and freed in the destructor) since the same noise is needed
+    //... again for baryons and velocities
+  }
+}
+
+void RNG_music::check_restart_files(void)
+{
+  for (int ilevel = levelmin_; ilevel <= levelmax_; ++ilevel)
+  {
+    //... expected dimensions, as written by store_rnd
+    size_t nx, ny, nz;
+    if (ilevel == levelmin_)
+    {
+      nx = ny = nz = (size_t)1 << levelmin_;
+    }
+    else
+    {
+      std::array<int,3> margin;
+      for (int idim = 0; idim < 3; ++idim)
+        margin[idim] = (prefh_->get_margin() > 0) ? prefh_->get_margin() : (int)prefh_->size(ilevel, idim) / 2;
+      nx = prefh_->size(ilevel, 0) + 2 * margin[0];
+      ny = prefh_->size(ilevel, 1) + 2 * margin[1];
+      nz = prefh_->size(ilevel, 2) + 2 * margin[2];
+    }
+
+    char fname[128];
+    snprintf(fname, 128, "wnoise_%04d.bin", ilevel);
+
+    std::ifstream ifs(fname, std::ios::binary | std::ios::ate);
+    if (!ifs.good())
+    {
+      music::elog.Print("restart = yes, but white noise file \'%s\' for level %d was not found.", fname, ilevel);
+      throw std::runtime_error("White noise file for restart not found");
+    }
+
+    const size_t fsize = (size_t)ifs.tellg();
+    const size_t expected_size = 3 * sizeof(int) + nx * ny * nz * sizeof(real_t);
+    int fnx(0), fny(0), fnz(0);
+    ifs.seekg(0, std::ios::beg);
+    ifs.read(reinterpret_cast<char *>(&fnx), sizeof(int));
+    ifs.read(reinterpret_cast<char *>(&fny), sizeof(int));
+    ifs.read(reinterpret_cast<char *>(&fnz), sizeof(int));
+
+    if (!ifs.good() || (size_t)fnx != nx || (size_t)fny != ny || (size_t)fnz != nz || fsize != expected_size)
+    {
+      music::elog.Print("restart = yes, but white noise file \'%s\' does not match the grid structure:", fname);
+      music::elog.Print("file has dimensions [%d,%d,%d] and %zu bytes, need [%zu,%zu,%zu] and %zu bytes.",
+                        fnx, fny, fnz, fsize, nx, ny, nz, expected_size);
+      throw std::runtime_error("White noise file for restart does not match the grid structure");
+    }
   }
 }
 

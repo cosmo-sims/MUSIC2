@@ -258,7 +258,7 @@ class gamer2_output_plugin : public output_plugin
 
         boxlength_ = cf.get_value<double>("setup", "boxlength");
         zstart_    = cf.get_value<double>("setup", "zstart");
-        bbaryons_  = cf.get_value<bool>("setup", "baryons");
+        bbaryons_  = cf.get_value_safe<bool>("setup", "baryons", false);
         omegam_    = cf.get_value<double>("cosmology", "Omega_m");
         omegab_    = cf.get_value<double>("cosmology", "Omega_b");
         hubble_    = cf.get_value<double>("cosmology", "H0") / 100.0;

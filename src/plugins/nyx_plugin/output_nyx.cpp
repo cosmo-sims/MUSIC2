@@ -143,7 +143,7 @@ public:
 		char **argv;
 		BoxLib::Initialize(argc,argv);
 
-		bool bhave_hydro = cf_.get_value<bool>("setup","baryons");
+		bool bhave_hydro = cf_.get_value_safe<bool>("setup","baryons",false);
 
 		if (bhave_hydro)
 			n_data_items = 10;

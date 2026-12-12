@@ -238,7 +238,7 @@ protected:
 
 	void write_pasta_parameter_file(const grid_hierarchy &gh)
 	{
-		bool bhave_hydro = cf_.get_value<bool>("setup", "baryons");
+		bool bhave_hydro = cf_.get_value_safe<bool>("setup", "baryons", false);
 		bool is_zoom = (levelmin_ != levelmax_);
 		unsigned nbase = 1 << levelmin_;
 		int default_block = std::min(16, (int)nbase);
@@ -407,7 +407,7 @@ public:
 			}
 		}
 
-		bool bhave_hydro = cf_.get_value<bool>("setup", "baryons");
+		bool bhave_hydro = cf_.get_value_safe<bool>("setup", "baryons", false);
 
 		the_sim_header.dimensions.push_back(1 << levelmin_);
 		the_sim_header.dimensions.push_back(1 << levelmin_);

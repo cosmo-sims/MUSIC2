@@ -542,7 +542,7 @@ class cart_output_plugin : public output_plugin
 		{
 			mkdir( fname_.c_str(), 0777 );
 
-			do_baryons_ = cf.get_value<bool>("setup","baryons");
+			do_baryons_ = cf.get_value_safe<bool>("setup","baryons",false);
 			hsize_ = 533; // dm & hydro run (omega_b is included in header -- 529 for oldstyle)
 
 			omegab_  = cf.get_value<double>("cosmology","Omega_b");
@@ -629,7 +629,7 @@ class cart_output_plugin : public output_plugin
 			}
 			header_.extras[13] = cf.get_value_safe<double>("cosmology","Omega_b",0.0);
 			header_.extras[14] = cf.get_value<double>("cosmology","sigma_8");
-			header_.extras[15] = cf.get_value<double>("cosmology","nspec"); //Slope of the Power spectrum
+			header_.extras[15] = cf.contains_key("cosmology","n_s") ? cf.get_value<double>("cosmology","n_s") : cf.get_value<double>("cosmology","nspec"); //Slope of the Power spectrum
 			header_.magic1 = 0.1234f ;
 			header_.DelDC = 0.0;
 			header_.abox = astart_;

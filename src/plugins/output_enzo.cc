@@ -306,7 +306,7 @@ public:
 			throw std::runtime_error("Error in enzo_output_plugin!");
 		}
 
-		bool bhave_hydro = cf_.get_value<bool>("setup", "baryons");
+		bool bhave_hydro = cf_.get_value_safe<bool>("setup", "baryons", false);
 		bool align_top = cf.get_value_safe<bool>("setup", "align_top", false);
 
 		if (!align_top)
@@ -345,7 +345,7 @@ public:
 	void write_dm_density(const grid_hierarchy &gh)
 	{ /* write the parameter file data */
 
-		bool bhave_hydro = cf_.get_value<bool>("setup", "baryons");
+		bool bhave_hydro = cf_.get_value_safe<bool>("setup", "baryons", false);
 		double refine_region_fraction = cf_.get_value_safe<double>("output", "enzo_refine_region_fraction", 0.8);
 		char filename[256];
 		unsigned nbase = (unsigned)pow(2, levelmin_);

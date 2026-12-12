@@ -632,7 +632,7 @@ public:
 
 		//... ensure that everyone knows we want to do SPH
 		cf.insert_value("setup", "do_SPH", "yes");
-		with_baryons_ = cf_.get_value<bool>("setup", "baryons");
+		with_baryons_ = cf_.get_value_safe<bool>("setup", "baryons", false);
 
 		// bbndparticles_  = !cf_.get_value_safe<bool>("output","gadget_nobndpart",false);
 		npartmax_ = 1 << 30;

@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -206,6 +208,16 @@ public:
     return true;
   }
 
+  //! checks if any key of a given section is part of the hash map
+  /*! @param section the section name
+   *  @return true if at least one key of the section is present
+   */
+  bool contains_section(std::string const &section) const {
+    const std::string prefix = section + '/';
+    auto i = items_.lower_bound(prefix);
+    return i != items_.end() && i->first.compare(0, prefix.size(), prefix) == 0;
+  }
+
   //! return value of a key
   /*! returns the value of a given key, throws a except_item_not_found
    *  exception if the key is not available in the hash map.
@@ -340,19 +352,33 @@ public:
 //...
 //...           like "true" and "false" etc.
 //...           converts the string to type bool, returns type bool ...
+//... helper: case-insensitive interpretation of boolean strings, returns false if not recognised
+inline bool config_parse_bool(const std::string &str, bool &result) {
+  std::string r1(str);
+  std::transform(r1.begin(), r1.end(), r1.begin(),
+                 [](unsigned char c) { return std::toupper(c); });
+  if (r1 == "YAY" || r1 == "TRUE" || r1 == "YES" || r1 == "ON" || r1 == "1") {
+    result = true;
+    return true;
+  }
+  if (r1 == "NAY" || r1 == "FALSE" || r1 == "NO" || r1 == "OFF" || r1 == "0") {
+    result = false;
+    return true;
+  }
+  return false;
+}
+
 template <>
 inline bool config_file::get_value<bool>(std::string const &strSection,
                                        std::string const &strEntry) const {
   std::string r1 = get_value<std::string>(strSection, strEntry);
-  if (r1 == "true" || r1 == "yes" || r1 == "on" || r1 == "1")
-    return true;
-  if (r1 == "false" || r1 == "no" || r1 == "off" || r1 == "0")
-    return false;
+  bool result;
+  if (config_parse_bool(r1, result))
+    return result;
   music::elog << "Illegal identifier \'" << r1 << "\' in \'" << strEntry << "\'." << std::endl;
   throw ErrIllegalIdentifier(std::string("Illegal identifier \'") + r1 +
                              std::string("\' in \'") + strEntry +
                              std::string("\'."));
-  // return false;
 }
 
 template <>
@@ -362,15 +388,16 @@ inline bool config_file::get_value_safe<bool>(std::string const &strSection,
   std::string r1;
   try {
     r1 = get_value_basic<std::string>(strSection, strEntry);
-    std::transform(r1.begin(), r1.end(),r1.begin(), ::toupper);
-    if (r1 == "YAY" || r1 == "TRUE" || r1 == "YES" || r1 == "ON" || r1 == "1")
-      return true;
-    if (r1 == "NAY" || r1 == "FALSE" || r1 == "NO" || r1 == "OFF" || r1 == "0")
-      return false;
   } catch (except_item_not_found&) {
     return defaultValue;
   }
-  return defaultValue;
+  bool result;
+  if (config_parse_bool(r1, result))
+    return result;
+  music::elog << "Illegal identifier \'" << r1 << "\' in \'" << strEntry << "\'." << std::endl;
+  throw ErrIllegalIdentifier(std::string("Illegal identifier \'") + r1 +
+                             std::string("\' in \'") + strEntry +
+                             std::string("\'."));
 }
 
 template <>

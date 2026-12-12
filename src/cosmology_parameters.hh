@@ -63,6 +63,9 @@ namespace cosmology
             return it->second;
         }
 
+        //! returns true if the parameter exists in the internal list
+        bool contains(const std::string &key) const { return pmap_.find(key) != pmap_.end(); }
+
         //! set routine for cosmological parameter key-value pairs
         void set(const std::string &key, const double value)
         {
@@ -197,6 +200,16 @@ namespace cosmology
 
 #if 1
             // assume zero curvature, take difference from dark energy
+            // warn if an explicitly given Omega_L is overridden
+            if (cf.get_value_safe<std::string>("cosmology", "ParameterSet", "none") == std::string("none") && cf.contains_key("cosmology", "Omega_L"))
+            {
+                const double OmegaDE_flat = 1.0 - this->get("Omega_m") - this->get("Omega_r");
+                if (std::abs(this->get("Omega_DE") - OmegaDE_flat) > 1e-6)
+                {
+                    music::wlog << "Omega_L = " << this->get("Omega_DE") << " given, but MUSIC assumes a flat universe:" << std::endl;
+                    music::wlog << "using Omega_L = 1 - Omega_m - Omega_r = " << OmegaDE_flat << " instead." << std::endl;
+                }
+            }
             pmap_["Omega_DE"] += 1.0 - this->get("Omega_m") - this->get("Omega_DE") - this->get("Omega_r");
             // Omega_DE += 1.0 - Omega_m - Omega_DE - Omega_r;
             pmap_["Omega_k"] = 0.0;

@@ -21,13 +21,23 @@ namespace music {
 
 std::ofstream logger::output_file_;
 log_level logger::log_level_ = log_level::off;
+log_level logger::file_log_level_ = log_level::off;
 
 void logger::set_level(const log_level &level) {
   log_level_ = level;
+  file_log_level_ = level;
 }
 
 log_level logger::get_level() {
   return log_level_;
+}
+
+void logger::set_file_level(const log_level &level) {
+  file_log_level_ = level;
+}
+
+log_level logger::get_file_level() {
+  return file_log_level_;
 }
 
 void logger::set_output(const std::string filename) {

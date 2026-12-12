@@ -37,6 +37,7 @@ enum log_level : int {
 class logger {
 private:
   static log_level log_level_;
+  static log_level file_log_level_;
   static std::ofstream output_file_;
 
 public:
@@ -45,6 +46,10 @@ public:
 
   static void set_level(const log_level &level);
   static log_level get_level();
+
+  //! level up to which messages are (also) written to the log file, set_level sets both
+  static void set_file_level(const log_level &level);
+  static log_level get_file_level();
 
   static void set_output(const std::string filename);
   static void unset_output();
@@ -61,6 +66,21 @@ public:
 
   logger &operator<<(std::ostream &(*fp)(std::ostream &)) {
     std::cout << fp;
+    if (output_file_.is_open()) {
+      output_file_ << fp;
+    }
+    return *this;
+  }
+
+  //! write to the log file only
+  template <typename T> logger &write_file(const T &item) {
+    if (output_file_.is_open()) {
+      output_file_ << item;
+    }
+    return *this;
+  }
+
+  logger &write_file(std::ostream &(*fp)(std::ostream &)) {
     if (output_file_.is_open()) {
       output_file_ << fp;
     }
@@ -116,6 +136,12 @@ public:
         newline = false;
       }
       logger_ << item;
+    } else if (logger::get_file_level() >= stream_level_) {
+      if (newline) {
+        logger_.write_file(line_prefix_);
+        newline = false;
+      }
+      logger_.write_file(item);
     }
     return *this;
   }
@@ -124,6 +150,10 @@ public:
     if (logger::get_level() >= stream_level_) {
       logger_ << fp;
       logger_ << line_postfix_;
+      newline = true;
+    } else if (logger::get_file_level() >= stream_level_) {
+      logger_.write_file(fp);
+      logger_.write_file(line_postfix_);
       newline = true;
     }
     return *this;

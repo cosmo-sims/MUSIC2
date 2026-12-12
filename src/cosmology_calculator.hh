@@ -183,6 +183,11 @@ public:
         transfer_function_ = select_transfer_function_plugin(cf, cosmo_param_);
         transfer_function_->intialise();
         if( !transfer_function_->tf_isnormalised_ ){
+            if( !cosmo_param_.contains("sigma_8") || !(cosmo_param_["sigma_8"] > 0.0) ){
+                const std::string errmsg("The selected transfer function is not normalised: cosmology/sigma_8 > 0 is required (A_s is only used by transfer = CLASS).");
+                music::elog << errmsg << std::endl;
+                throw std::runtime_error(errmsg);
+            }
             cosmo_param_.set("pnorm", this->compute_pnorm_from_sigma8()*Dplus_start_*Dplus_start_ );
             music::ilog << "Fixing PS normalisation from specified sigma8 = " <<  cosmo_param_["sigma_8"] << std::endl;
         }else{
@@ -208,6 +213,20 @@ public:
     }
 
     ~calculator() { }
+
+    //! overrides the power spectrum normalisation (pnorm) computed from sigma_8 / back-scaling
+    /*! must be called before any convolution kernel or amplitude is evaluated */
+    void set_pnorm( const double pnorm )
+    {
+        if( !(pnorm > 0.0) ){
+            const std::string errmsg("Power spectrum normalisation (force_pnorm) must be positive.");
+            music::elog << errmsg << std::endl;
+            throw std::runtime_error(errmsg);
+        }
+        cosmo_param_.set("pnorm", pnorm);
+        cosmo_param_.set("sqrtpnorm", std::sqrt(pnorm));
+        m_sqrtpnorm_ = cosmo_param_["sqrtpnorm"];
+    }
 
     //! Write out a correctly scaled power spectrum at time a
     void write_powerspectrum(real_t a, std::string fname) const
